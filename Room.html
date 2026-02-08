@@ -1,0 +1,2258 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>To Scorpio: 星河长明 & 交互空间</title>
+    <!-- 引入像素游戏字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        /* --- 3D Scene Styles --- */
+        body { margin: 0; overflow: hidden; background-color: #000; user-select: none; -webkit-user-select: none; touch-action: none; font-family: 'Segoe UI', sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top:0; left:0; z-index: 1; }
+        
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        
+        /* Blur Overlay for Inspection */
+        #blur-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5;
+            background: rgba(0,0,0,0.6); 
+            opacity: 0; transition: opacity 0.8s ease;
+        }
+        #blur-layer.active { opacity: 1; pointer-events: auto; }
+
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: rgba(255,255,255,0.8); font-weight: 300; letter-spacing: 4px; font-size: 14px;
+            transition: opacity 0.8s ease-out; text-transform: uppercase; z-index: 20;
+            text-align: center;
+        }
+
+        #reticle {
+            position: absolute; top: 50%; left: 50%; width: 4px; height: 4px;
+            background: rgba(255, 255, 255, 0.9); border-radius: 50%;
+            transform: translate(-50%, -50%);
+            mix-blend-mode: overlay;
+            box-shadow: 0 0 4px rgba(255,255,255,0.8);
+            transition: all 0.2s; opacity: 0;
+        }
+        #reticle.active { width: 8px; height: 8px; background: rgba(100, 255, 200, 1.0); box-shadow: 0 0 10px rgba(100, 255, 200, 0.6); }
+
+        #interaction-prompt {
+            position: absolute; top: 55%; left: 50%; transform: translate(-50%, 0);
+            color: rgba(255, 255, 255, 0.9); font-size: 12px; letter-spacing: 1px;
+            text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+            opacity: 0; transition: all 0.3s cubic-bezier(0.215, 0.610, 0.355, 1.000);
+            background: rgba(0,0,0,0.4); padding: 6px 16px; border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(4px);
+            transform: translate(-50%, 10px); pointer-events: auto; cursor: pointer;
+        }
+        #interaction-prompt.visible { opacity: 1; transform: translate(-50%, 0); }
+
+        /* Shared Button Style for Exit */
+        .exit-btn-style {
+            position: absolute; top: 20px; right: 20px; width: 40px; height: 40px;
+            background: rgba(255, 255, 255, 0.1); border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.3);
+            display: none; justify-content: center; align-items: center;
+            pointer-events: auto; cursor: pointer; backdrop-filter: blur(5px);
+            transition: transform 0.2s; z-index: 20;
+        }
+        .exit-btn-style svg { width: 20px; height: 20px; fill: white; opacity: 0.8; }
+        .exit-btn-style:active { transform: scale(0.9); background: rgba(255,255,255,0.2); }
+
+        #exit-inspect-btn { display: none; } /* Managed by JS */
+
+        /* Emoticon Floating Text */
+        #floating-text {
+            position: absolute;
+            color: #fff;
+            font-size: 18px;
+            font-weight: 600;
+            text-shadow: 0 0 8px rgba(255, 180, 220, 0.9), 0 0 15px rgba(255, 100, 200, 0.6);
+            opacity: 0;
+            filter: blur(8px);
+            transform: translate(-50%, -100%) scale(0.8);
+            pointer-events: none;
+            transition: opacity 0.3s ease, filter 0.3s ease;
+            white-space: nowrap;
+            z-index: 15;
+            font-family: 'Segoe UI', sans-serif;
+        }
+        
+        #floating-text.bouncing {
+            opacity: 1;
+            filter: blur(0px);
+            animation: squeezeJump 1.0s cubic-bezier(0.28, 0.84, 0.42, 1) forwards;
+        }
+
+        @keyframes squeezeJump {
+            0% { transform: translate(-50%, -100%) scale(1, 1); }
+            30% { transform: translate(-50%, -90%) scale(1.25, 0.75); }
+            45% { transform: translate(-50%, -140%) scale(0.9, 1.1); }
+            60% { transform: translate(-50%, -105%) scale(1.05, 0.95); }
+            80% { transform: translate(-50%, -100%) scale(0.98, 1.02); }
+            100% { transform: translate(-50%, -100%) scale(1, 1); }
+        }
+
+        /* Mobile Controls for 3D */
+        .mobile-ctrl { pointer-events: auto; position: absolute; z-index: 50; }
+        
+        .ctrl-core {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 8px; height: 8px; border-radius: 50%;
+            background: rgba(255, 255, 255, 0.6);
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.4);
+            animation: breathe 4s infinite ease-in-out;
+            transition: all 0.4s ease;
+        }
+        
+        #joystick-zone { bottom: 50px; left: 50px; width: 60px; height: 60px; }
+        #jump-btn { bottom: 60px; right: 50px; width: 60px; height: 60px; }
+        
+        .mobile-ctrl.active .ctrl-core {
+            width: 100%; height: 100%;
+            background: radial-gradient(circle, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0.0) 70%);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.1), inset 0 0 15px rgba(255,255,255,0.05);
+            backdrop-filter: blur(2px); animation: none;
+            transition: all 0.6s cubic-bezier(0.19, 1, 0.22, 1);
+        }
+
+        #joystick-knob {
+            position: absolute; top: 50%; left: 50%; width: 40px; height: 40px;
+            margin: -20px 0 0 -20px; border-radius: 50%;
+            background: rgba(255,255,255,0.8);
+            box-shadow: 0 0 15px rgba(255,255,255,0.5);
+            transform: translate(0,0) scale(0); 
+            transition: transform 0.1s;
+            pointer-events: none;
+        }
+        
+        .mobile-ctrl.active #joystick-knob { transform: translate(0,0) scale(1); }
+        
+        .mobile-ctrl.closing #joystick-knob {
+            transition: transform 0.3s ease-out;
+            transform: var(--last-pos) scale(0) !important;
+        }
+
+        .label {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 10px; color: rgba(255,255,255,0.0); font-weight: 600; letter-spacing: 1px;
+            transition: color 0.3s; pointer-events: none;
+        }
+        .mobile-ctrl.active .label { color: rgba(255,255,255,0.8); }
+
+        @keyframes breathe {
+            0%, 100% { opacity: 0.4; transform: translate(-50%,-50%) scale(1); box-shadow: 0 0 5px rgba(255,255,255,0.2); }
+            50% { opacity: 0.8; transform: translate(-50%,-50%) scale(1.5); box-shadow: 0 0 15px rgba(255,255,255,0.5); }
+        }
+        
+        #intro-text {
+            position: absolute; bottom: 15%; width: 100%; text-align: center;
+            color: rgba(255,255,255,0.4); font-size: 12px; font-weight: 300; letter-spacing: 2px;
+            transition: opacity 1s; pointer-events: none; text-shadow: 0 0 10px rgba(0,0,0,1);
+        }
+        
+        #inspect-hint {
+            position: absolute; bottom: 50px; width: 100%; text-align: center;
+            display: none; color: rgba(255,255,255,0.6); font-size: 12px; z-index: 20;
+            pointer-events: none;
+        }
+
+        /* --- Pixel Game Styles --- */
+        #pixel-game-wrapper {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 100;
+            display: none; /* Hidden by default */
+            opacity: 0;
+            transition: opacity 1s ease;
+            background: transparent;
+            pointer-events: none; /* Let events pass through unless on UI elements */
+        }
+        #pixel-game-wrapper.active {
+            display: block;
+            opacity: 1;
+        }
+
+        :root { --bg-dark: #1a1a20; --bg-pink: #2a1015; --ui-color: #ffd700; }
+
+        #game-container {
+            /* This is now purely for structure, no visual styles as canvas is hidden */
+            display: none; 
+        }
+
+        /* We hide the DOM canvas because we project it as a texture */
+        #pixel-game-wrapper canvas {
+            display: none; 
+        }
+
+        /* Game exit button now matches inspect exit button */
+        #exit-game-btn {
+            display: flex; /* Flex to center icon */
+        }
+
+        /* Game HUD Overlay */
+        #game-hud {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 15; /* Above intro text, below loading */
+        }
+        .hud-stats {
+            font-family: 'Press Start 2P', monospace;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="loading">NEURAL LINKING...</div>
+    
+    <!-- 3D Canvas Layer -->
+    <div id="canvas-container"></div>
+    <div id="blur-layer"></div>
+    
+    <div id="ui-layer">
+        <div id="intro-text">点击屏幕连接神经漫游<br><span style="font-size:10px; opacity:0.6">Mobile: 触摸唤醒光点 | 右上角: 退出查看</span></div>
+        <div id="reticle"></div>
+        <div id="interaction-prompt">交互 [E]</div>
+        <div id="floating-text"></div>
+        <div id="exit-inspect-btn" class="exit-btn-style">
+            <svg viewBox="0 0 24 24"><path d="M2 12l20-9-9 20-2-9-9-2zm20-9L11 14"/></svg>
+        </div>
+        <div id="inspect-hint">拖动旋转 • 滚轮/双指缩放</div>
+
+        <!-- Game HUD Elements -->
+        <div id="game-hud">
+            <div class="hud-stats" style="position:absolute; top:30px; left:30px; font-size:12px;">
+                HP <span id="hud-hp" style="color:#ff4444;">❤❤❤❤❤</span>
+            </div>
+            <div class="hud-stats" style="position:absolute; top:30px; right:30px; text-align:right;">
+                <div id="hud-score" style="font-size:14px; color:#ffd700;">SCORE: 0</div>
+                <div id="hud-level" style="font-size:10px; color:#aaa; margin-top:5px;">LEVEL 1</div>
+            </div>
+        </div>
+
+        <div id="joystick-zone" class="mobile-ctrl">
+            <div class="ctrl-core"></div>
+            <div id="joystick-knob"></div>
+        </div>
+        <div id="jump-btn" class="mobile-ctrl">
+            <div class="ctrl-core"></div>
+            <div class="label">JUMP</div>
+        </div>
+    </div>
+
+    <!-- Pixel Game Hidden Canvas -->
+    <div id="pixel-game-wrapper">
+        <!-- Reusing the style class to match exit-inspect-btn -->
+        <div id="exit-game-btn" class="exit-btn-style" title="Exit Game" style="display: flex;">
+             <svg viewBox="0 0 24 24"><path d="M2 12l20-9-9 20-2-9-9-2zm20-9L11 14"/></svg>
+        </div>
+        <!-- Hidden canvas used for texture generation -->
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+        import { FilmPass } from 'three/addons/postprocessing/FilmPass.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import TWEEN from 'https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.esm.js';
+
+        // --- GLOBAL UNIFORMS & SHADER FRAGMENTS (FROM REFERENCE) ---
+        const globalUniforms = {
+            time: { value: 0 },
+            clickPos: { value: new THREE.Vector3(0, -1000, 0) }, 
+            clickTime: { value: -1000.0 },
+            clickActive: { value: 0.0 }
+        };
+
+        const richGalaxyFragmentChunk = `
+            float hash21(vec2 p) {
+                p = fract(p*vec2(123.34, 456.21));
+                p += dot(p, p+45.32);
+                return fract(p.x*p.y);
+            }
+            mat2 rot(float a) {
+                float s=sin(a), c=cos(a);
+                return mat2(c,-s,s,c);
+            }
+            float noise(vec2 x) {
+                vec2 p = floor(x);
+                vec2 f = fract(x);
+                f = f*f*(3.0-2.0*f);
+                float a = hash21(p+vec2(0,0));
+                float b = hash21(p+vec2(1,0));
+                float c = hash21(p+vec2(0,1));
+                float d = hash21(p+vec2(1,1));
+                return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+            float fbm2(vec2 p) {
+                float v = 0.0;
+                v += 0.5 * noise(p); p *= 2.0;
+                v += 0.25 * noise(p); p *= 2.0;
+                v += 0.125 * noise(p);
+                return v;
+            }
+            float cloudNoise(vec2 p) {
+                float n = noise(p * 0.8); 
+                n += noise(p * 1.6) * 0.5;
+                return smoothstep(0.35, 0.75, n);
+            }
+            float star(vec2 uv, float flare) {
+                float d = length(uv);
+                float m = 0.01/d; 
+                float rays = max(0.0, 1.0-abs(uv.x*uv.y*1000.0));
+                m += rays*flare;
+                uv *= rot(3.1415/4.0);
+                rays = max(0.0, 1.0-abs(uv.x*uv.y*1000.0));
+                m += rays*0.3*flare;
+                m *= smoothstep(0.5, 0.1, d); 
+                return m;
+            }
+            vec3 starLayer(vec2 uv, float time) {
+                vec3 col = vec3(0);
+                vec2 gv = fract(uv)-0.5;
+                vec2 id = floor(uv);
+                for(int y=-1;y<=1;y++) {
+                    for(int x=-1;x<=1;x++) {
+                        vec2 offs = vec2(x, y);
+                        float n = hash21(id+offs);
+                        float size = fract(n*345.32);
+                        float star1 = star(gv-offs-vec2(n, fract(n*34.0))+0.5, smoothstep(0.9, 1.0, size)*0.6);
+                        vec3 color = mix(vec3(0.95, 0.9, 0.8), vec3(0.8, 0.7, 1.0), fract(n*10.0));
+                        star1 *= sin(time*3.0+n*6.2831)*0.3+0.7; 
+                        col += star1*size*color;
+                    }
+                }
+                return col;
+            }
+        `;
+
+        const SparkleShader = {
+            uniforms: {
+                time: globalUniforms.time,
+                color: { value: new THREE.Color(0xFFF8DC) }, // Using PALETTE.particles color from reference
+                size: { value: 0.12 }  // Reduced particle size as requested
+            },
+            vertexShader: `
+                uniform float time;
+                uniform float size;
+                attribute float randomOffset;
+                attribute float flashSpeed;
+                varying float vAlpha;
+                float hash(float n) { return fract(sin(n) * 43758.5453123); }
+                void main() {
+                    vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
+                    gl_Position = projectionMatrix * mvPosition;
+                    float blink = sin(time * flashSpeed + randomOffset * 10.0);
+                    vAlpha = smoothstep(0.2, 1.0, blink); 
+                    float randomScale = 0.5 + 1.0 * hash(randomOffset * 100.0);
+                    gl_PointSize = size * randomScale * (40.0 / -mvPosition.z); 
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 color;
+                varying float vAlpha;
+                void main() {
+                    vec2 coord = gl_PointCoord - vec2(0.5);
+                    if(length(coord) > 0.5) discard;
+                    float strength = 1.0 - length(coord) * 2.0;
+                    strength = pow(strength, 2.0); 
+                    gl_FragColor = vec4(color, vAlpha * strength);
+                }
+            `
+        };
+
+        function injectGalaxyAndRipple(shader, isGround = false) {
+            shader.uniforms.iTime = globalUniforms.time;
+            shader.uniforms.uClickPos = globalUniforms.clickPos;
+            shader.uniforms.uClickTime = globalUniforms.clickTime;
+
+            shader.vertexShader = `
+                varying vec3 vWPos;
+                ${shader.vertexShader}
+            `.replace(
+                '#include <worldpos_vertex>',
+                `
+                #include <worldpos_vertex>
+                vWPos = (modelMatrix * vec4(position, 1.0)).xyz;
+                `
+            );
+
+            shader.fragmentShader = `
+                uniform float iTime;
+                uniform vec3 uClickPos;
+                uniform float uClickTime;
+                varying vec3 vWPos;
+                ${richGalaxyFragmentChunk}
+            ` + shader.fragmentShader;
+
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `
+                #include <dithering_fragment>
+                vec2 screenUV = gl_FragCoord.xy / 1000.0;
+                float t = iTime * 0.02; 
+                vec2 galaxyUV = screenUV * 2.5; 
+                galaxyUV *= rot(t * 0.2);
+                vec3 galaxyCol = vec3(0);
+                float patchMask = cloudNoise(galaxyUV * 2.0 + vec2(t*0.5, 0));
+                float neb = fbm2(galaxyUV * 3.0 + t);
+                
+                // --- MODIFIED COLORS FOR VIBRANT PINK NEBULA ---
+                vec3 colDeep = vec3(0.2, 0.0, 0.25); // Deep Purple
+                vec3 colMid  = vec3(0.7, 0.1, 0.5);  // Vibrant Magenta/Pink
+                vec3 colHigh = vec3(1.0, 0.5, 0.8);  // Bright Pink Highlights
+                
+                vec3 nebCol = mix(colDeep, colMid, neb);
+                nebCol = mix(nebCol, colHigh, neb * patchMask * 1.3); // Increased contrast slightly
+                galaxyCol += nebCol * (patchMask * 0.8 + 0.2); 
+                
+                for(float i=0.0; i<1.0; i+=0.33) {
+                    float depth = fract(i+t*0.5);
+                    float scale = mix(8.0, 2.0, depth);
+                    float fade = depth*smoothstep(1.0, 0.9, depth);
+                    // REDUCED STAR INTENSITY (* 0.15) to prevent exposure
+                    galaxyCol += starLayer(galaxyUV*scale+i*453.2, iTime) * fade * 0.15;
+                }
+                
+                // ADJUSTED GALAXY BRIGHTNESS FOR SOFTNESS
+                galaxyCol *= 0.45;
+                
+                float dist = distance(vWPos, uClickPos);
+                float spreadSpeed = 3.0; 
+                float radius = (iTime - uClickTime) * spreadSpeed;
+                float waveWidth = 4.0; 
+                float front = smoothstep(radius, radius - 0.2, dist); 
+                float tail = smoothstep(radius - waveWidth, radius, dist);
+                float ripple = front * tail;
+                vec3 rippleColor = vec3(1.0, 0.8, 0.5) * 1.0; 
+                
+                // DARKEN BASE MODEL STRUCTURE SIGNIFICANTLY TO ENHANCE NEBULA MASK
+                vec3 structure = gl_FragColor.rgb * 0.05; 
+                
+                // SOFT ADDITIVE BLENDING
+                vec3 combined = structure + galaxyCol;
+                
+                combined += ripple * rippleColor * 0.3; 
+                gl_FragColor.rgb = combined; 
+                `
+            );
+        }
+
+        // --- DOM Elements Selection ---
+        const promptUI = document.getElementById('interaction-prompt');
+        const reticleUI = document.getElementById('reticle');
+        const exitInspectBtn = document.getElementById('exit-inspect-btn');
+        const inspectHint = document.getElementById('inspect-hint');
+        const blurLayer = document.getElementById('blur-layer');
+        const joystickZone = document.getElementById('joystick-zone');
+        const knob = document.getElementById('joystick-knob');
+        const jumpBtn = document.getElementById('jump-btn');
+        const introText = document.getElementById('intro-text');
+        const loadingScreen = document.getElementById('loading');
+        const floatingText = document.getElementById('floating-text');
+        
+        // Game UI Elements
+        const gameHud = document.getElementById('game-hud');
+        const hudHp = document.getElementById('hud-hp');
+        const hudScore = document.getElementById('hud-score');
+        const hudLevel = document.getElementById('hud-level');
+        
+        // Game Elements
+        const pixelGameWrapper = document.getElementById('pixel-game-wrapper');
+        const exitGameBtn = document.getElementById('exit-game-btn');
+        const uiLayer = document.getElementById('ui-layer');
+        const gameCanvas = document.getElementById('gameCanvas');
+
+        // Create CanvasTexture for 3D Model
+        const gameTexture = new THREE.CanvasTexture(gameCanvas);
+        gameTexture.colorSpace = THREE.SRGBColorSpace;
+        gameTexture.minFilter = THREE.NearestFilter;
+        gameTexture.magFilter = THREE.NearestFilter;
+        gameTexture.flipY = false; 
+
+        const CONFIG = {
+            scale: 3.0,
+            eyeHeight: 0.7,
+            walkSpeed: 2.8, 
+            acceleration: 15.0, 
+            friction: 5.0,      
+            gravity: 25.0,
+            jumpForce: 8.0,
+            doubleJumpForce: 10.0,
+            interactDist: 15.0
+        };
+
+        const EMOTICONS = [
+            '(=^・ω・^=)', '(ฅ^・ω・^ ฅ)', '∩(=^・ω・^=)', '(=^・^=)', 
+            '(Ф∀Ф)', '^ↀᴥↀ^', '(^・ｪ・^)', '∩•ω•∩', 'o(^・x・^)o', 
+            '(｢ФДФ)｢', '(=｀ω´=)', 'ฅ(=✧ω✧=)ฅ', '(=ΦÅΦ=)', 
+            '(p`ω´)q', 'ฅ(´・ω・｀)ฅ', '(=;ω;=)', 'V(=^・ω・^=)v', 
+            '(ﾉФωФ)ﾉ', 'ヾ(ΦωΦ)/', '∩(^ω^∩)', '( ^..^)ﾉ', 
+            '(≈>ܫ<≈)', '(=ↀωↀ=)', 'ฅ( ̳• ◡ • ̳)ฅ', '^._.^'
+        ];
+
+        const CinematicShader = {
+            uniforms: { 
+                "tDiffuse": { value: null }, 
+                "amount": { value: 0.003 }, 
+                "darkness": { value: 0.4 }, 
+                "offset": { value: 1.5 },
+                "blurStrength": { value: 0.0 }
+            },
+            vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
+            fragmentShader: `
+                uniform sampler2D tDiffuse; 
+                uniform float amount; 
+                uniform float darkness; 
+                uniform float offset; 
+                uniform float blurStrength;
+                varying vec2 vUv; 
+                void main() { 
+                    vec2 uv = vUv; 
+                    vec2 dist = uv - 0.5; 
+                    vec3 color = vec3(0.0);
+                    
+                    float r = texture2D(tDiffuse, uv + dist * amount).r; 
+                    float g = texture2D(tDiffuse, uv).g; 
+                    float b = texture2D(tDiffuse, uv - dist * amount).b; 
+                    color = vec3(r, g, b); 
+                    
+                    float distFromCenter = distance(uv, vec2(0.5)); 
+                    if(blurStrength > 0.01) {
+                        vec3 sum = vec3(0.0);
+                        float step = 0.002 * blurStrength;
+                        sum += texture2D(tDiffuse, uv + vec2(-step, -step)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(0.0, -step)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(step, -step)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(-step, 0.0)).rgb;
+                        sum += texture2D(tDiffuse, uv).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(step, 0.0)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(-step, step)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(0.0, step)).rgb;
+                        sum += texture2D(tDiffuse, uv + vec2(step, step)).rgb;
+                        float blurMask = smoothstep(0.15, 0.6, distFromCenter);
+                        color = mix(color, sum / 9.0, blurStrength * blurMask);
+                    }
+                    
+                    float vignette = smoothstep(1.2, offset * 0.2, distFromCenter * (darkness + offset)); 
+                    if(darkness <= 0.01) vignette = 1.0; 
+                    color *= vignette;
+                    color = pow(color, vec3(1.1)); 
+                    gl_FragColor = vec4(color, 1.0); 
+                }`
+        };
+
+        const NebulaShader = {
+            uniforms: { iTime: { value: 0 } },
+            vertexShader: `varying vec2 vUv; varying vec3 vPosition; void main() { vUv = uv; vPosition = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+            fragmentShader: `uniform float iTime; varying vec3 vPosition; float hash(float n) { return fract(sin(n) * 43758.5453123); } float noise(vec3 x) { vec3 p = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f); float n = p.x + p.y * 57.0 + 113.0 * p.z; return mix(mix(mix(hash(n + 0.0), hash(n + 1.0), f.x), mix(hash(n + 57.0), hash(n + 58.0), f.x), f.y), mix(mix(hash(n + 113.0), hash(n + 114.0), f.x), mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z); } float fbm(vec3 p) { float f = 0.0; float amp = 0.5; for (float i = 0.0; i < 5.0; i++) { f += amp * noise(p); p *= 2.0; amp *= 0.5; } return f; } void main() { vec3 pos = normalize(vPosition); float t = iTime * 0.1; vec3 color = vec3(0.01, 0.01, 0.03); float n1 = fbm(pos * 3.0 + vec3(t * 0.2)); float n2 = fbm(pos * 6.0 - vec3(t * 0.3)); float cloud = smoothstep(0.3, 0.8, n1 * n2); vec3 nebulaColor = mix(vec3(0.1, 0.0, 0.2), vec3(0.0, 0.2, 0.4), n1); color += nebulaColor * cloud * 1.5; float stars = pow(hash(dot(pos, vec3(12.9898, 78.233, 54.53))), 500.0); color += vec3(stars) * 0.8; gl_FragColor = vec4(color, 1.0); }`
+        };
+
+        const scene = new THREE.Scene();
+        const overlayScene = new THREE.Scene();
+        
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(5, 5, 15);
+        const cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+        const targetLook = new THREE.Vector2(0, 0); 
+        const currentLook = new THREE.Vector2(0, 0);
+        let savedCameraState = { pos: new THREE.Vector3(), rot: new THREE.Euler() };
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.autoClear = false;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; controls.dampingFactor = 0.05; controls.autoRotate = false;
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444466, 0.6); 
+        hemiLight.position.set(0, 50, 0); scene.add(hemiLight);
+
+        const overlayAmbient = new THREE.AmbientLight(0xffffff, 0.8);
+        overlayScene.add(overlayAmbient);
+        const overlayDir = new THREE.DirectionalLight(0xffffff, 1.0);
+        overlayDir.position.set(0, 0, 10);
+        overlayScene.add(overlayDir);
+
+        const inspectSpot = new THREE.SpotLight(0xffffee, 0.0, 20, Math.PI/3, 0.5, 1);
+        inspectSpot.position.set(0,0,0);
+        scene.add(inspectSpot);
+        scene.add(inspectSpot.target);
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0.3; bloomPass.strength = 0.8; bloomPass.radius = 0.5;
+        composer.addPass(bloomPass);
+        const filmPass = new FilmPass(0.35, 0.0, 0, false);
+        composer.addPass(filmPass);
+        const cinematicPass = new ShaderPass(CinematicShader);
+        composer.addPass(cinematicPass);
+
+        const bgMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: NebulaShader.uniforms, vertexShader: NebulaShader.vertexShader, fragmentShader: NebulaShader.fragmentShader });
+        scene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 64, 64), bgMat));
+
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = [];
+        for (let i = 0; i < 1500; i++) {
+            const r = 20 + Math.random() * 80;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            starPos.push(r * Math.sin(phi) * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi));
+        }
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+        const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.2, color: 0xaaccff, transparent: true, opacity: 0.8 }));
+        scene.add(stars);
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const modelGroup = new THREE.Group();
+        scene.add(modelGroup);
+
+        const interactables = { wind: null, tizi: null, viewable: [], line: [], cl: [], cpj: null, hj: null, chouti: [], emoticonTargets: [], mp4: null, gameCam: null };
+        let isFirstPerson = false, isTransitioning = false, isLocked = false, isPlayingGame = false;
+        let isWindRotating = false, isCPJPlaying = false;
+        let inspectingModel = null, originalTransform = null, originalParent = null;
+        
+        let inspectState = {
+            rotVel: new THREE.Vector2(),
+            zoomDist: 2.5,
+            targetZoomDist: 2.5,
+            dragging: false,
+            lastX: 0, lastY: 0,
+            touchDist: 0,
+            targetSpotIntensity: 0.0,
+            floatTime: 0
+        };
+
+        // FPV Zoom State
+        let fpvState = {
+            pinching: false,
+            startDist: 0,
+            startFov: 50,
+            baseFov: 50
+        };
+
+        // Emoticon Logic State
+        let emoState = {
+            hoverTime: 0,
+            cycleTimer: 0,
+            isVisible: false,
+            currentIndex: 0,
+            currentTarget: null
+        };
+
+        const velocity = new THREE.Vector3();
+        const moveState = { forward: 0, back: 0, left: 0, right: 0 };
+        let joystickVector = new THREE.Vector2(0, 0); 
+        let jumpCount = 0;
+
+        let currentInteractTarget = null, currentInteractType = null;
+        let pixelGameInstance = null; // Store game instance
+
+        const loader = new GLTFLoader();
+        // Updated Model URL to v4
+        const modelUrls = ['https://ji7ji-1304029630.cos.ap-hongkong.myqcloud.com/qzzjiajian/2-8v4box_.glb'];
+        let loadedCount = 0;
+        
+        // Added Error Handling to loader
+        modelUrls.forEach((url, i) => {
+            loader.load(
+                url, 
+                (g) => setupModel(g.scene, i),
+                undefined,
+                (error) => {
+                    console.error('An error happened loading the model:', error);
+                    loadingScreen.innerHTML = `LOAD FAILED<br><span style="font-size:10px; opacity:0.7">Error: ${error.message}</span>`;
+                }
+            );
+        });
+
+        function setupModel(model, index) {
+            model.traverse((child) => {
+                // Find the game camera if exists
+                if (child.name.toLowerCase() === 'game') {
+                    interactables.gameCam = child;
+                }
+
+                if (child.isMesh) {
+                    const lname = child.name.toLowerCase();
+
+                    // Clone material for Tizi to allow separate highlighting
+                    if (lname.includes('tizi')) {
+                        child.material = child.material.clone();
+                        interactables.tizi = child;
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'tizi';
+                        child.userData.baseEmissive = child.material.emissive.clone();
+                    }
+                    else if(lname.includes('line')) {
+                        child.material = child.material.clone();
+                    }
+
+                    if (child.material.map) {
+                        child.material.emissiveMap = child.material.map;
+                        child.material.emissive = new THREE.Color(0xffffff);
+                    } else {
+                        child.material.emissive = child.material.color;
+                    }
+                    
+                    // Default emissive intensity
+                    child.material.emissiveIntensity = 0.1;
+
+                    if (lname.includes('wind')) interactables.wind = child;
+                    
+                    // APPLY GALAXY EFFECT TO "dyx" MODEL
+                    if (lname.includes('dyx')) {
+                        const galaxyMat = new THREE.MeshStandardMaterial({
+                            color: 0x1a1a1a, 
+                            roughness: 0.5,
+                            metalness: 0.1,
+                            side: THREE.DoubleSide
+                        });
+                        galaxyMat.userData.time = globalUniforms.time;
+                        galaxyMat.onBeforeCompile = (shader) => injectGalaxyAndRipple(shader, false);
+                        child.material = galaxyMat;
+
+                        // Add Sparkle Particles
+                        const posAttribute = child.geometry.attributes.position;
+                        const count = posAttribute.count; 
+                        const geometry = new THREE.BufferGeometry();
+                        const positions = [];
+                        const randomOffsets = [];
+                        const flashSpeeds = [];
+                        for (let i = 0; i < count; i++) {
+                            // REDUCE PARTICLE COUNT BY 60%
+                            if (Math.random() < 0.6) continue;
+
+                            positions.push(posAttribute.getX(i), posAttribute.getY(i), posAttribute.getZ(i));
+                            randomOffsets.push(Math.random() * Math.PI * 2);
+                            flashSpeeds.push(1.0 + Math.random() * 3.0);
+                        }
+                        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                        geometry.setAttribute('randomOffset', new THREE.Float32BufferAttribute(randomOffsets, 1));
+                        geometry.setAttribute('flashSpeed', new THREE.Float32BufferAttribute(flashSpeeds, 1));
+                        const sparkleMaterial = new THREE.ShaderMaterial({
+                            uniforms: SparkleShader.uniforms,
+                            vertexShader: SparkleShader.vertexShader,
+                            fragmentShader: SparkleShader.fragmentShader,
+                            transparent: true,
+                            depthWrite: false,
+                            blending: THREE.AdditiveBlending
+                        });
+                        const particles = new THREE.Points(geometry, sparkleMaterial);
+                        child.add(particles);
+                    }
+
+                    // MP4 Video Texture & Interaction (Replaced with CanvasTexture)
+                    if (lname.includes('mp4')) {
+                        child.material.map = gameTexture;
+                        child.material.emissiveMap = gameTexture;
+                        child.material.emissiveIntensity = 0.8;
+                        interactables.mp4 = child;
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'mp4';
+                    }
+
+                    // GreenBean+Chanel (Strict check)
+                    if (lname.includes('lv') || lname.includes('dou') || lname.includes('xiang') || lname.includes('nai') || lname.includes('chanel')) {
+                        interactables.emoticonTargets.push(child);
+                    }
+
+                    // Viewable objects (Small cup "jz", "bei", "cup", "小杯子")
+                    if (lname.includes('haibao') || lname.includes('hz') || lname.includes('jz') || lname.includes('mz') || lname.includes('bei') || lname.includes('cup') || lname.includes('小杯子')) {
+                        child.material = child.material.clone(); // Clone to allow independent glowing
+                        interactables.viewable.push(child);
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'view';
+                    }
+                    if (lname.includes('line')) {
+                        interactables.line.push(child); 
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'line';
+                        child.userData.isOn = false;
+                    }
+                    if (lname.includes('cl')) { 
+                        interactables.cl.push(child);
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'cl';
+                        child.userData.isOpen = false;
+                        child.userData.originalScale = child.scale.clone();
+                    }
+                    if (lname.includes('cpj')) {
+                        interactables.cpj = child;
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'cpj';
+                        child.userData.originalRot = child.rotation.clone();
+                    }
+                    if (lname.includes('hj')) {
+                        interactables.hj = child;
+                        child.material.emissiveIntensity = 0.05;
+                    }
+                    if (lname.includes('chouti')) {
+                        interactables.chouti.push(child);
+                        child.userData.isInteractable = true;
+                        child.userData.type = 'chouti';
+                        child.userData.isOpen = false;
+                        child.userData.originalPos = child.position.clone();
+                        const light = new THREE.PointLight(0xffaa55, 0, 0.5);
+                        light.position.set(0, 0, 0); 
+                        child.add(light);
+                        child.userData.light = light;
+                    }
+                }
+            });
+            modelGroup.add(model);
+            loadedCount++;
+            if (loadedCount === modelUrls.length) {
+                loadingScreen.style.opacity = 0;
+                modelGroup.scale.set(CONFIG.scale, CONFIG.scale, CONFIG.scale);
+                modelGroup.updateMatrixWorld(true);
+            }
+        }
+
+        // Global Click Listener for Galaxy Ripples
+        window.addEventListener('click', (event) => {
+            const mouseVec = new THREE.Vector2(
+                (event.clientX / window.innerWidth) * 2 - 1,
+                -(event.clientY / window.innerHeight) * 2 + 1
+            );
+            raycaster.setFromCamera(mouseVec, camera);
+            // Just update position based on intersection with everything, visuals handled in shader
+            const intersects = raycaster.intersectObjects(modelGroup.children, true);
+            if (intersects.length > 0) {
+                globalUniforms.clickPos.value.copy(intersects[0].point);
+                globalUniforms.clickTime.value = globalUniforms.time.value;
+                globalUniforms.clickActive.value = 1.0;
+            }
+        });
+        window.addEventListener('touchstart', (e) => {
+             const touch = e.touches[0];
+             const mouseVec = new THREE.Vector2(
+                (touch.clientX / window.innerWidth) * 2 - 1,
+                -(touch.clientY / window.innerHeight) * 2 + 1
+            );
+            raycaster.setFromCamera(mouseVec, camera);
+            const intersects = raycaster.intersectObjects(modelGroup.children, true);
+            if (intersects.length > 0) {
+                globalUniforms.clickPos.value.copy(intersects[0].point);
+                globalUniforms.clickTime.value = globalUniforms.time.value;
+                globalUniforms.clickActive.value = 1.0;
+            }
+        }, { passive: false });
+
+        document.addEventListener('keydown', (e) => {
+            if (isPlayingGame) {
+                // Game controls
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') pixelGameInstance.keys['KeyW'] = true;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') pixelGameInstance.keys['KeyS'] = true;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') pixelGameInstance.keys['KeyA'] = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') pixelGameInstance.keys['KeyD'] = true;
+                if (e.code === 'Space') {
+                    if (!pixelGameInstance.running) pixelGameInstance.start(); // Start game with Space
+                    else pixelGameInstance.keys['Space'] = true;
+                }
+                return; 
+            }
+            switch (e.code) {
+                case 'KeyW': moveState.forward = 1; break;
+                case 'KeyS': moveState.back = 1; break;
+                case 'KeyA': moveState.left = 1; break;
+                case 'KeyD': moveState.right = 1; break;
+                case 'Space': handleJump(); break;
+                case 'KeyE': triggerInteraction(); break;
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            if (isPlayingGame) {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') pixelGameInstance.keys['KeyW'] = false;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') pixelGameInstance.keys['KeyS'] = false;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') pixelGameInstance.keys['KeyA'] = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') pixelGameInstance.keys['KeyD'] = false;
+                if (e.code === 'Space') pixelGameInstance.keys['Space'] = false;
+                return;
+            }
+            switch (e.code) {
+                case 'KeyW': moveState.forward = 0; break;
+                case 'KeyS': moveState.back = 0; break;
+                case 'KeyA': moveState.left = 0; break;
+                case 'KeyD': moveState.right = 0; break;
+            }
+        });
+
+        function handleJump() {
+            if (inspectingModel) return;
+            // NOTE: isPlayingGame logic handled by jump button listener directly for mobile/touch
+            // For keyboard, keydown listener handles pixelGameInstance directly.
+            if (isPlayingGame) return; 
+
+            if (jumpCount < 2) {
+                velocity.y = (jumpCount === 0) ? CONFIG.jumpForce : CONFIG.doubleJumpForce;
+                jumpCount++;
+            }
+        }
+
+        function safeRequestPointerLock() {
+            if(!isFirstPerson || inspectingModel || isPlayingGame || ('ontouchstart' in window)) return;
+            const promise = renderer.domElement.requestPointerLock();
+            if(promise && typeof promise.catch === 'function') promise.catch(e => {});
+        }
+
+        document.addEventListener('click', (e) => {
+            if (isFirstPerson && !isLocked && !('ontouchstart' in window) && !inspectingModel && !isPlayingGame) {
+                safeRequestPointerLock();
+            }
+            if(!isFirstPerson && !isTransitioning) {
+                mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                raycaster.setFromCamera(mouse, camera);
+                if(interactables.tizi) {
+                    if(raycaster.intersectObject(interactables.tizi, false).length > 0) enterFPV();
+                }
+            }
+        });
+        
+        document.addEventListener('pointerlockchange', () => {
+            isLocked = (document.pointerLockElement === renderer.domElement);
+            reticleUI.style.opacity = isLocked ? 1 : (isFirstPerson && !inspectingModel && !isPlayingGame ? 0.3 : 0);
+        });
+
+        // --- INPUT HANDLING ---
+        document.addEventListener('mousedown', (e) => {
+            if (isPlayingGame) return;
+            if(inspectingModel && e.button === 0) {
+                inspectState.dragging = true;
+                inspectState.lastX = e.clientX;
+                inspectState.lastY = e.clientY;
+            }
+        });
+        document.addEventListener('mouseup', () => inspectState.dragging = false);
+        
+        document.addEventListener('wheel', (e) => {
+            if(inspectingModel) {
+                inspectState.targetZoomDist += e.deltaY * 0.005;
+                inspectState.targetZoomDist = Math.max(1.0, Math.min(inspectState.targetZoomDist, 8.0));
+            } else if (isFirstPerson) {
+                // Allow zooming FOV even in Game Mode
+                let newFov = camera.fov + e.deltaY * 0.05;
+                newFov = Math.max(30, Math.min(120, newFov));
+                camera.fov = newFov;
+                camera.updateProjectionMatrix();
+            }
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (isPlayingGame) return; // Block rotation in game
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+            if (isLocked && isFirstPerson && !inspectingModel) {
+                const sensitivity = 0.002;
+                cameraEuler.y -= e.movementX * sensitivity;
+                cameraEuler.x -= e.movementY * sensitivity;
+                cameraEuler.x = Math.max(-1.5, Math.min(1.5, cameraEuler.x));
+                targetLook.set(cameraEuler.y, cameraEuler.x);
+                currentLook.set(cameraEuler.y, cameraEuler.x);
+                camera.quaternion.setFromEuler(cameraEuler);
+            }
+            if (inspectingModel && inspectState.dragging) {
+                const dx = e.clientX - inspectState.lastX;
+                const dy = e.clientY - inspectState.lastY;
+                inspectState.lastX = e.clientX;
+                inspectState.lastY = e.clientY;
+                inspectState.rotVel.x += dy * 0.0005;
+                inspectState.rotVel.y += dx * 0.0005;
+            }
+        });
+
+        // Touch logic for 3D view only
+        let lookTouchId = null;
+        let lastLookX = 0, lastLookY = 0;
+
+        document.addEventListener('touchstart', (e) => {
+            // Allow touch start for controls even in game mode, but block look logic
+            if (isPlayingGame) {
+                // Allow pinch to zoom in game mode
+                if (e.touches.length === 2) {
+                    fpvState.pinching = true;
+                    fpvState.startDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                    fpvState.startFov = camera.fov;
+                }
+                return;
+            }
+
+            if(inspectingModel) {
+                if(e.touches.length === 1) {
+                    inspectState.dragging = true;
+                    inspectState.lastX = e.touches[0].clientX;
+                    inspectState.lastY = e.touches[0].clientY;
+                } else if(e.touches.length === 2) {
+                    inspectState.touchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                }
+            } else if (isFirstPerson) {
+                if (e.touches.length === 2 && !inspectingModel) {
+                    fpvState.pinching = true;
+                    fpvState.startDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                    fpvState.startFov = camera.fov;
+                } else {
+                    for(let i=0; i<e.changedTouches.length; i++) {
+                        const t = e.changedTouches[i];
+                        if(joystickZone && !joystickZone.contains(t.target) && jumpBtn && !jumpBtn.contains(t.target)) {
+                            lookTouchId = t.identifier;
+                            lastLookX = t.clientX;
+                            lastLookY = t.clientY;
+                            break; 
+                        }
+                    }
+                }
+            }
+        }, {passive: false});
+
+        document.addEventListener('touchmove', (e) => {
+            // Allow zoom in game mode
+            if (isPlayingGame) {
+                if (fpvState.pinching && e.touches.length === 2) {
+                    // Check touch zones to prevent interference (bottom 300px corners)
+                    const t1 = e.touches[0];
+                    const t2 = e.touches[1];
+                    const safeH = window.innerHeight - 300;
+                    const isT1Bad = (t1.clientY > safeH && (t1.clientX < 300 || t1.clientX > window.innerWidth - 300));
+                    const isT2Bad = (t2.clientY > safeH && (t2.clientX < 300 || t2.clientX > window.innerWidth - 300));
+                    
+                    if (!isT1Bad && !isT2Bad) {
+                         e.preventDefault();
+                        const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                        if (fpvState.startDist > 0) {
+                            const factor = fpvState.startDist / dist;
+                            let newFov = fpvState.startFov * factor;
+                            newFov = Math.max(30, Math.min(120, newFov));
+                            camera.fov = newFov;
+                            camera.updateProjectionMatrix();
+                        }
+                    }
+                }
+                return;
+            }
+
+            if(inspectingModel) {
+                e.preventDefault();
+                if(e.touches.length === 1 && inspectState.dragging) {
+                    const t = e.touches[0];
+                    const dx = t.clientX - inspectState.lastX;
+                    const dy = t.clientY - inspectState.lastY;
+                    inspectState.lastX = t.clientX;
+                    inspectState.lastY = t.clientY;
+                    inspectState.rotVel.x += dy * 0.0005;
+                    inspectState.rotVel.y += dx * 0.0005;
+                } else if(e.touches.length === 2) {
+                    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                    const delta = (inspectState.touchDist - dist) * 0.01;
+                    inspectState.targetZoomDist += delta;
+                    inspectState.targetZoomDist = Math.max(1.0, Math.min(inspectState.targetZoomDist, 8.0));
+                    inspectState.touchDist = dist;
+                }
+            } else if (isFirstPerson) {
+                if (fpvState.pinching && e.touches.length === 2 && !inspectingModel) {
+                    e.preventDefault();
+                    // Basic FPV pinch zoom, also apply simple safety check if desired, but less critical here as no joystick
+                    const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                    if (fpvState.startDist > 0) {
+                        const factor = fpvState.startDist / dist;
+                        let newFov = fpvState.startFov * factor;
+                        newFov = Math.max(30, Math.min(120, newFov));
+                        camera.fov = newFov;
+                        camera.updateProjectionMatrix();
+                    }
+                } else {
+                    for(let i=0; i<e.changedTouches.length; i++) {
+                        const t = e.changedTouches[i];
+                        if(t.identifier === lookTouchId) {
+                            e.preventDefault();
+                            const dx = t.clientX - lastLookX;
+                            const dy = t.clientY - lastLookY;
+                            lastLookX = t.clientX;
+                            lastLookY = t.clientY;
+                            targetLook.x -= dx * 0.004;
+                            targetLook.y -= dy * 0.004;
+                            targetLook.y = Math.max(-1.5, Math.min(1.5, targetLook.y));
+                        }
+                    }
+                }
+            }
+        }, {passive: false});
+
+        document.addEventListener('touchend', (e) => {
+            if (isPlayingGame) {
+                if (e.touches.length < 2) fpvState.pinching = false;
+                return;
+            }
+            if(inspectingModel) {
+                if(e.touches.length === 0) inspectState.dragging = false;
+            } else {
+                if (e.touches.length < 2) fpvState.pinching = false;
+                for(let i=0; i<e.changedTouches.length; i++) {
+                    if(e.changedTouches[i].identifier === lookTouchId) lookTouchId = null;
+                }
+            }
+        });
+
+        let joyTouchId = null;
+        let lastKnobPos = {x:0, y:0}; 
+
+        joystickZone.addEventListener('touchstart', (e) => {
+            if(inspectingModel) return;
+            e.preventDefault(); 
+            joystickZone.classList.remove('closing');
+            joystickZone.classList.add('active');
+            joyTouchId = e.changedTouches[0].identifier;
+            updateJoystick(e.changedTouches[0]);
+        }, {passive: false});
+        
+        joystickZone.addEventListener('touchmove', (e) => {
+            if(inspectingModel) return;
+            e.preventDefault();
+            for(let t of e.changedTouches) if(t.identifier === joyTouchId) updateJoystick(t);
+        }, {passive: false});
+        
+        const endJoy = (e) => {
+            for(let t of e.changedTouches) if(t.identifier === joyTouchId) {
+                joystickZone.style.setProperty('--last-pos', `translate(${lastKnobPos.x}px, ${lastKnobPos.y}px)`);
+                joystickZone.classList.remove('active');
+                joystickZone.classList.add('closing'); 
+                joystickVector.set(0,0); joyTouchId = null;
+                lastKnobPos = {x:0, y:0};
+            }
+        };
+        joystickZone.addEventListener('touchend', endJoy);
+        joystickZone.addEventListener('touchcancel', endJoy);
+
+        function updateJoystick(t) {
+            const r = joystickZone.getBoundingClientRect();
+            const cx = r.left + r.width/2, cy = r.top + r.height/2;
+            let dx = t.clientX - cx, dy = t.clientY - cy;
+            const max = 30; const dist = Math.sqrt(dx*dx+dy*dy);
+            if(dist > max) { dx *= max/dist; dy *= max/dist; }
+            knob.style.transform = `translate(${dx}px, ${dy}px) scale(1)`;
+            lastKnobPos = {x:dx, y:dy};
+            joystickVector.set(dx/max, -dy/max);
+        }
+
+        jumpBtn.addEventListener('touchstart', (e) => {
+            if(inspectingModel) return;
+            e.preventDefault(); 
+            jumpBtn.classList.add('active'); 
+            
+            // Handle Game Jump on Mobile
+            if (isPlayingGame) {
+                if(pixelGameInstance) {
+                     if(!pixelGameInstance.running) pixelGameInstance.start();
+                     else pixelGameInstance.keys['Space'] = true;
+                }
+            } else {
+                handleJump();
+            }
+        });
+        jumpBtn.addEventListener('touchend', () => {
+            jumpBtn.classList.remove('active');
+            // Release Game Key
+            if (isPlayingGame && pixelGameInstance) {
+                pixelGameInstance.keys['Space'] = false;
+            }
+        });
+
+        promptUI.addEventListener('click', triggerInteraction);
+        promptUI.addEventListener('touchstart', (e) => { e.preventDefault(); triggerInteraction(); });
+        exitInspectBtn.addEventListener('click', resetInspection);
+        exitInspectBtn.addEventListener('touchstart', (e) => { e.preventDefault(); resetInspection(); });
+        exitGameBtn.addEventListener('click', exitPixelGame);
+
+        // --- INTERACTION ---
+        function triggerInteraction() {
+            if(!currentInteractTarget) return;
+            const target = currentInteractTarget;
+            const type = currentInteractType;
+
+            if (type === 'mp4') {
+                enterPixelGame(target);
+            }
+            else if(type === 'view') {
+                if(inspectingModel) return;
+                inspectingModel = target;
+                originalTransform = { pos: target.position.clone(), rot: target.quaternion.clone() };
+                originalParent = target.parent;
+                
+                originalParent.remove(target);
+                overlayScene.add(target);
+                
+                inspectState.zoomDist = 5.0;
+                inspectState.targetZoomDist = 5.0;
+                inspectState.rotVel.set(0,0);
+                inspectState.targetSpotIntensity = 2.5;
+                inspectState.floatTime = 0;
+                
+                target.quaternion.identity(); 
+                
+                if(document.pointerLockElement) document.exitPointerLock();
+                exitInspectBtn.style.display = 'flex';
+                promptUI.classList.remove('visible');
+                inspectHint.style.display = 'block';
+                cinematicPass.uniforms.blurStrength.value = 0.0;
+                blurLayer.classList.add('active');
+            } 
+            else if(type === 'line') {
+                const isOn = !target.userData.isOn;
+                target.userData.isOn = isOn;
+                target.material.emissive = new THREE.Color(0xffffee);
+                target.material.emissiveIntensity = isOn ? 1.5 : 0.1;
+                promptUI.innerText = isOn ? "关灯 [E]" : "开灯 [E]";
+            }
+            else if(type === 'cl') {
+                const isOpen = !target.userData.isOpen;
+                target.userData.isOpen = isOpen;
+                target.userData.targetScaleX = isOpen ? target.userData.originalScale.x * 2.5 : target.userData.originalScale.x; 
+                promptUI.innerText = isOpen ? "拉上窗帘 [E]" : "拉开窗帘 [E]";
+            }
+            else if(type === 'cpj') {
+                isCPJPlaying = !isCPJPlaying;
+                promptUI.innerText = isCPJPlaying ? "关闭唱片机 [E]" : "打开唱片机 [E]";
+            }
+            else if(target === interactables.wind) {
+                isWindRotating = !isWindRotating;
+                promptUI.innerText = isWindRotating ? "关闭风扇 [E]" : "打开风扇 [E]";
+            }
+            else if(type === 'chouti') {
+                const isOpen = !target.userData.isOpen;
+                target.userData.isOpen = isOpen;
+                // Updated distance multiplier to 4.5 (approx 3x original 1.5)
+                target.userData.targetPosX = isOpen ? target.userData.originalPos.x - 4.5 : target.userData.originalPos.x;
+                if(target.userData.light) target.userData.light.intensity = isOpen ? 1.5 : 0;
+                promptUI.innerText = isOpen ? "关闭抽屉 [E]" : "拉开抽屉 [E]";
+            }
+        }
+
+        function enterPixelGame(target) {
+            isPlayingGame = true;
+            
+            // Hide 3D UI elements EXCEPT controls
+            promptUI.classList.remove('visible');
+            reticleUI.style.opacity = 0;
+            introText.style.display = 'none';
+            // Show HUD
+            gameHud.style.display = 'block';
+            
+            // Save Camera State
+            savedCameraState.pos.copy(camera.position);
+            savedCameraState.rot.copy(cameraEuler);
+
+            // Determine Target Camera Position
+            const endPos = new THREE.Vector3();
+            const endQuat = new THREE.Quaternion();
+
+            if (interactables.gameCam) {
+                // Use the 'game' camera found in the model
+                interactables.gameCam.getWorldPosition(endPos);
+                interactables.gameCam.getWorldQuaternion(endQuat);
+            } else {
+                // Fallback
+                const targetPos = new THREE.Vector3();
+                target.getWorldPosition(targetPos);
+                endPos.copy(targetPos).add(new THREE.Vector3(0.5, 0.2, 1.2));
+                const m = new THREE.Matrix4();
+                m.lookAt(endPos, targetPos, new THREE.Vector3(0,1,0));
+                endQuat.setFromRotationMatrix(m);
+            }
+            
+            // Tween Camera
+            new TWEEN.Tween(camera.position)
+                .to({ x: endPos.x, y: endPos.y, z: endPos.z }, 2000)
+                .easing(TWEEN.Easing.Quadratic.InOut)
+                .start();
+                
+            const startQuat = camera.quaternion.clone();
+            new TWEEN.Tween({ t: 0 })
+                .to({ t: 1 }, 2000)
+                .easing(TWEEN.Easing.Quadratic.InOut)
+                .onUpdate(({ t }) => {
+                    camera.quaternion.slerpQuaternions(startQuat, endQuat, t);
+                })
+                .onComplete(() => {
+                    pixelGameWrapper.classList.add('active');
+                    if(document.pointerLockElement) document.exitPointerLock();
+                    
+                    // Initialize Game if not already
+                    if (!pixelGameInstance) {
+                        pixelGameInstance = new Game();
+                    } else {
+                        pixelGameInstance.running = false; // Show Menu
+                    }
+                })
+                .start();
+        }
+
+        function exitPixelGame() {
+            pixelGameWrapper.classList.remove('active');
+            isPlayingGame = false;
+            if (pixelGameInstance) pixelGameInstance.running = false; 
+            
+            // Restore UI
+            introText.style.display = 'block';
+            reticleUI.style.opacity = 0.3;
+            // Hide HUD
+            gameHud.style.display = 'none';
+
+            // Tween Camera Back
+            new TWEEN.Tween(camera.position)
+                .to({ x: savedCameraState.pos.x, y: savedCameraState.pos.y, z: savedCameraState.pos.z }, 1500)
+                .easing(TWEEN.Easing.Cubic.InOut)
+                .start();
+
+            // Tween Rotation Back
+            const startQuat = camera.quaternion.clone();
+            const endQuat = new THREE.Quaternion().setFromEuler(savedCameraState.rot);
+
+            new TWEEN.Tween({ t: 0 })
+                .to({ t: 1 }, 1500)
+                .easing(TWEEN.Easing.Cubic.InOut)
+                .onUpdate(({ t }) => {
+                    camera.quaternion.slerpQuaternions(startQuat, endQuat, t);
+                })
+                .onComplete(() => {
+                    cameraEuler.copy(savedCameraState.rot);
+                    camera.quaternion.setFromEuler(cameraEuler);
+                    targetLook.set(cameraEuler.y, cameraEuler.x);
+                    currentLook.set(cameraEuler.y, cameraEuler.x);
+                    
+                    safeRequestPointerLock();
+                })
+                .start();
+        }
+
+        function resetInspection() {
+            if(!inspectingModel) return;
+            
+            overlayScene.remove(inspectingModel);
+            originalParent.add(inspectingModel);
+            
+            inspectingModel.position.copy(originalTransform.pos);
+            inspectingModel.quaternion.copy(originalTransform.rot);
+            
+            inspectingModel = null;
+            inspectState.targetSpotIntensity = 0.0;
+            
+            exitInspectBtn.style.display = 'none';
+            inspectHint.style.display = 'none';
+            blurLayer.classList.remove('active');
+            
+            if (!('ontouchstart' in window)) safeRequestPointerLock();
+        }
+
+        function updatePhysics(dt) {
+            currentLook.x += (targetLook.x - currentLook.x) * 10.0 * dt;
+            currentLook.y += (targetLook.y - currentLook.y) * 10.0 * dt;
+            if(!isLocked && isFirstPerson && !isPlayingGame) {
+                cameraEuler.y = currentLook.x;
+                cameraEuler.x = currentLook.y;
+                camera.quaternion.setFromEuler(cameraEuler);
+            }
+
+            // --- Inspection & FPV Visual Logic ---
+            let targetBlur = 0.0;
+            let targetCA = 0.003;
+
+            if (inspectingModel || isPlayingGame) {
+                targetBlur = isPlayingGame ? 0.0 : 1.0; 
+                targetCA = isPlayingGame ? 0.0 : 0.003;
+            } else if (isFirstPerson) {
+                const t = Math.max(0, (camera.fov - 50) / 70); 
+                targetBlur = t * 1.2;
+                targetCA = 0.005 + t * 0.03;
+            }
+
+            cinematicPass.uniforms.blurStrength.value += (targetBlur - cinematicPass.uniforms.blurStrength.value) * 5.0 * dt;
+            cinematicPass.uniforms.amount.value += (targetCA - cinematicPass.uniforms.amount.value) * 5.0 * dt;
+            
+            inspectSpot.intensity += (inspectState.targetSpotIntensity - inspectSpot.intensity) * 2.0 * dt;
+
+            if(inspectingModel) {
+                inspectState.zoomDist += (inspectState.targetZoomDist - inspectState.zoomDist) * 5.0 * dt;
+                
+                inspectState.floatTime += dt;
+                const floatOffset = Math.sin(inspectState.floatTime * 1.0) * 0.15; 
+                
+                const targetPos = camera.position.clone().add(new THREE.Vector3(0, floatOffset, -inspectState.zoomDist).applyQuaternion(camera.quaternion));
+                inspectingModel.position.copy(targetPos);
+                
+                inspectState.rotVel.multiplyScalar(0.96); 
+                
+                if (!inspectState.dragging && inspectState.rotVel.lengthSq() < 0.0001) {
+                    inspectingModel.rotation.x += Math.cos(inspectState.floatTime * 0.4) * 0.002;
+                    inspectingModel.rotation.y += Math.sin(inspectState.floatTime * 0.25) * 0.002;
+                }
+
+                inspectingModel.rotateOnWorldAxis(new THREE.Vector3(0,1,0), inspectState.rotVel.y);
+                inspectingModel.rotateOnWorldAxis(new THREE.Vector3(1,0,0), inspectState.rotVel.x);
+                
+                inspectSpot.position.copy(camera.position);
+                inspectSpot.target.position.copy(inspectingModel.position);
+            }
+
+            interactables.cl.forEach(cl => {
+                if(cl.userData.targetScaleX) cl.scale.x += (cl.userData.targetScaleX - cl.scale.x) * 5.0 * dt;
+            });
+            
+            interactables.chouti.forEach(c => {
+                 if(c.userData.targetPosX !== undefined) c.position.x += (c.userData.targetPosX - c.position.x) * 5.0 * dt;
+            });
+
+            if(interactables.cpj) {
+                const targetZ = isCPJPlaying ? interactables.cpj.userData.originalRot.z - 0.523 : interactables.cpj.userData.originalRot.z;
+                interactables.cpj.rotation.z += (targetZ - interactables.cpj.rotation.z) * 3.0 * dt;
+
+                if(interactables.hj) {
+                    if(isCPJPlaying) interactables.hj.rotateZ(1.0 * dt);
+                    const tI = isCPJPlaying ? 1.0 : 0.05;
+                    interactables.hj.material.emissiveIntensity += (tI - interactables.hj.material.emissiveIntensity) * 2.0 * dt;
+                }
+            }
+
+            // MOVEMENT
+            if (!isPlayingGame) {
+                velocity.x -= velocity.x * CONFIG.friction * dt;
+                velocity.z -= velocity.z * CONFIG.friction * dt;
+                const speed = CONFIG.acceleration * dt;
+                const dir = new THREE.Vector3();
+                dir.z = Number(moveState.forward) - Number(moveState.back) + joystickVector.y;
+                dir.x = Number(moveState.right) - Number(moveState.left) + joystickVector.x;
+                if(dir.lengthSq() > 1) dir.normalize();
+
+                const yaw = new THREE.Euler(0, cameraEuler.y, 0, 'YXZ');
+                const moveVec = new THREE.Vector3(dir.x, 0, -dir.z).applyEuler(yaw);
+                if(dir.lengthSq() > 0.01) {
+                    velocity.x += moveVec.x * speed;
+                    velocity.z += moveVec.z * speed;
+                }
+
+                const hSpeed = new THREE.Vector2(velocity.x, velocity.z).length();
+                if(hSpeed > CONFIG.walkSpeed) {
+                    const ratio = CONFIG.walkSpeed / hSpeed;
+                    velocity.x *= ratio;
+                    velocity.z *= ratio;
+                }
+
+                velocity.y -= CONFIG.gravity * dt;
+
+                // Collision
+                const waistY = camera.position.y - CONFIG.eyeHeight * 0.5;
+                let nextX = camera.position.x + velocity.x * dt;
+                let blockedX = false;
+                let dirX = new THREE.Vector3(velocity.x > 0 ? 1 : -1, 0, 0);
+                const rayX = new THREE.Raycaster(new THREE.Vector3(camera.position.x, waistY, camera.position.z), dirX, 0, 0.5);
+                if(rayX.intersectObjects(modelGroup.children, true).length > 0) blockedX = true;
+                if(!blockedX) camera.position.x = nextX;
+                else velocity.x = 0;
+
+                let nextZ = camera.position.z + velocity.z * dt;
+                let blockedZ = false;
+                let dirZ = new THREE.Vector3(0, 0, velocity.z > 0 ? 1 : -1);
+                const rayZ = new THREE.Raycaster(new THREE.Vector3(camera.position.x, waistY, camera.position.z), dirZ, 0, 0.5);
+                if(rayZ.intersectObjects(modelGroup.children, true).length > 0) blockedZ = true;
+                if(!blockedZ) camera.position.z = nextZ;
+                else velocity.z = 0;
+
+                camera.position.y += velocity.y * dt;
+
+                const rayDown = new THREE.Raycaster(new THREE.Vector3(camera.position.x, camera.position.y+1, camera.position.z), new THREE.Vector3(0,-1,0));
+                rayDown.far = 10;
+                const hits = rayDown.intersectObjects(modelGroup.children, true);
+                if(hits.length > 0 && hits[0].distance < 1 + CONFIG.eyeHeight && velocity.y <= 0) {
+                    velocity.y = 0;
+                    camera.position.y = hits[0].point.y + CONFIG.eyeHeight;
+                    jumpCount = 0;
+                } else if (hits.length === 0 && camera.position.y < -50) {
+                    if(interactables.wind) {
+                        const r = new THREE.Vector3(); interactables.wind.getWorldPosition(r);
+                        camera.position.set(r.x, r.y+1, r.z); velocity.set(0,0,0);
+                    }
+                }
+
+                const t = performance.now()/1000;
+                camera.position.y += Math.sin(t*0.8)*0.003;
+                cameraEuler.z = Math.sin(t*0.5)*0.002;
+            }
+        }
+
+        // ... (checkContinuousInteractions & updateEmoticon remain same) ...
+        function checkContinuousInteractions(dt) {
+            const time = performance.now() / 1000;
+            
+            if (inspectingModel || isPlayingGame) {
+                floatingText.classList.remove('bouncing');
+                emoState.hoverTime = 0;
+                emoState.isVisible = false;
+                return;
+            }
+
+            if (isFirstPerson && isLocked) {
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            } else {
+                raycaster.setFromCamera(mouse, camera);
+            }
+
+            // Tizi Glowing Logic
+            if (interactables.tizi) {
+                const hits = raycaster.intersectObject(interactables.tizi, true);
+                const isHit = hits.length > 0;
+                let targetIntensity = 0.1;
+                if (!isFirstPerson) {
+                    const breath = (Math.sin(time * 3.0) + 1.0) * 0.5;
+                    targetIntensity = 0.3 + breath * 1.2;
+                }
+                if (isHit) targetIntensity = 2.0;
+                const currentIntensity = interactables.tizi.material.emissiveIntensity;
+                interactables.tizi.material.emissiveIntensity += (targetIntensity - currentIntensity) * 10.0 * dt;
+            }
+
+            // Small Cups (Viewable) Glowing Logic
+            if (interactables.viewable.length > 0) {
+                const hits = raycaster.intersectObjects(interactables.viewable, true);
+                const hitObj = hits.length > 0 ? hits[0].object : null;
+
+                interactables.viewable.forEach(obj => {
+                    let targetIntensity = 0.1;
+                    if (obj === hitObj) targetIntensity = 1.0; // Glow on hover
+                    
+                    if (obj.material && obj.material.emissiveIntensity !== undefined) {
+                         obj.material.emissiveIntensity += (targetIntensity - obj.material.emissiveIntensity) * 10.0 * dt;
+                    }
+                });
+            }
+
+            // Emoticon Logic (Restricted to specific targets)
+            if (interactables.emoticonTargets.length > 0) {
+                const hits = raycaster.intersectObjects(interactables.emoticonTargets, true);
+                const isHit = hits.length > 0;
+
+                if (isHit) {
+                    const hitObj = hits[0].object;
+                    if (emoState.currentTarget !== hitObj) {
+                        emoState.currentTarget = hitObj;
+                        emoState.hoverTime = 0;
+                        emoState.isVisible = false;
+                    }
+                    emoState.hoverTime += dt;
+                    if (emoState.hoverTime > 0.5) {
+                        if (!emoState.isVisible) {
+                            emoState.isVisible = true;
+                            emoState.cycleTimer = 0;
+                            updateEmoticon();
+                        } else {
+                            emoState.cycleTimer += dt;
+                            if (emoState.cycleTimer > 1.0) {
+                                emoState.cycleTimer = 0;
+                                updateEmoticon();
+                            }
+                        }
+                    }
+                } else {
+                    emoState.hoverTime = 0;
+                    if (emoState.isVisible) {
+                        emoState.isVisible = false;
+                        floatingText.classList.remove('bouncing');
+                    }
+                    emoState.currentTarget = null;
+                }
+
+                if (emoState.isVisible && emoState.currentTarget) {
+                    const pos = new THREE.Vector3();
+                    emoState.currentTarget.getWorldPosition(pos);
+                    pos.y += 0.5; 
+                    pos.project(camera);
+                    
+                    if (pos.z < 1) {
+                         const x = (pos.x * .5 + .5) * window.innerWidth;
+                         const y = (-(pos.y * .5) + .5) * window.innerHeight;
+                         floatingText.style.left = `${x}px`;
+                         floatingText.style.top = `${y}px`;
+                    } else {
+                        floatingText.classList.remove('bouncing');
+                    }
+                }
+            }
+        }
+
+        function updateEmoticon() {
+            emoState.currentIndex = (emoState.currentIndex + 1) % EMOTICONS.length;
+            floatingText.innerText = EMOTICONS[emoState.currentIndex];
+            floatingText.classList.remove('bouncing');
+            void floatingText.offsetWidth;
+            floatingText.classList.add('bouncing');
+        }
+
+        function checkInteractions() {
+            if(!isFirstPerson || inspectingModel || isPlayingGame) return;
+            raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+            
+            let targets = [];
+            if(interactables.wind) targets.push({obj: interactables.wind, type: 'wind', label: isWindRotating ? "关闭风扇" : "打开风扇"});
+            if(interactables.mp4) targets.push({obj: interactables.mp4, type: 'mp4', label: "进入像素世界"});
+            interactables.line.forEach(l => targets.push({obj: l, type: 'line', label: l.userData.isOn ? "关灯" : "开灯"}));
+            interactables.cl.forEach(c => targets.push({obj: c, type: 'cl', label: c.userData.isOpen ? "拉上窗帘" : "拉开窗帘"}));
+            if(interactables.cpj) targets.push({obj: interactables.cpj, type: 'cpj', label: isCPJPlaying ? "关闭唱片机" : "打开唱片机"});
+            
+            interactables.viewable.forEach(h => targets.push({obj: h, type: 'view', label: "查看"}));
+            interactables.chouti.forEach(c => targets.push({obj: c, type: 'chouti', label: c.userData.isOpen ? "关闭抽屉" : "拉开抽屉"}));
+
+            const intersects = raycaster.intersectObjects(targets.map(t=>t.obj), true);
+            if(intersects.length > 0 && intersects[0].distance < CONFIG.interactDist) {
+                let hit = null, curr = intersects[0].object;
+                while(curr) { hit = targets.find(t => t.obj === curr); if(hit) break; curr = curr.parent; }
+                if(hit) {
+                    promptUI.classList.add('visible');
+                    promptUI.innerText = hit.label + " [E]";
+                    reticleUI.classList.add('active');
+                    currentInteractTarget = hit.obj;
+                    currentInteractType = hit.type;
+                    return;
+                }
+            }
+            promptUI.classList.remove('visible');
+            reticleUI.classList.remove('active');
+            currentInteractTarget = null;
+        }
+
+        function enterFPV() {
+            if(!interactables.wind) return;
+            isTransitioning = true;
+            const dest = new THREE.Vector3(); interactables.wind.getWorldPosition(dest);
+            dest.y = CONFIG.eyeHeight + 0.5;
+            const startPos = camera.position.clone();
+            const startRot = camera.quaternion.clone();
+            const dummy = camera.clone();
+            dummy.position.copy(dest); dummy.lookAt(dest.x, dest.y, dest.z - 10);
+
+            let alpha = 0;
+            function loop() {
+                alpha += 0.015;
+                if(alpha>=1) {
+                    isTransitioning = false; isFirstPerson = true;
+                    camera.position.copy(dest);
+                    cameraEuler.setFromQuaternion(dummy.quaternion, 'YXZ');
+                    camera.quaternion.setFromEuler(cameraEuler);
+                    targetLook.set(cameraEuler.y, cameraEuler.x); currentLook.set(cameraEuler.y, cameraEuler.x);
+                    controls.enabled = false;
+                    introText.style.opacity = 0;
+                    reticleUI.style.opacity = 0.3;
+                    cinematicPass.uniforms.darkness.value = 0.0; cinematicPass.uniforms.amount.value = 0.012; filmPass.enabled = false;
+                    return;
+                }
+                camera.position.lerpVectors(startPos, dest, alpha);
+                camera.quaternion.slerpQuaternions(startRot, dummy.quaternion, alpha);
+                requestAnimationFrame(loop);
+            }
+            loop();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            TWEEN.update(); 
+            
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.getElapsedTime();
+            bgMat.uniforms.iTime.value = t;
+            
+            // --- Update Galaxy Uniforms ---
+            globalUniforms.time.value = t;
+
+            stars.rotation.y = t * 0.02; 
+            
+            checkContinuousInteractions(dt);
+
+            // FIX: Removed the overwrite logic that was disabling keyboard input
+            // Now logic is moved to Player.update to combine inputs
+
+            if(interactables.wind && isWindRotating) interactables.wind.rotation.x += 12 * dt;
+            if(isFirstPerson && !isTransitioning) { updatePhysics(dt); checkInteractions(); } else controls.update();
+            
+            composer.render(); 
+            
+            if(inspectingModel) {
+                renderer.clearDepth();
+                renderer.render(overlayScene, camera);
+            }
+            
+            if (pixelGameInstance && pixelGameInstance.running !== undefined) {
+                // Game loop handles drawing to canvas
+                pixelGameInstance.gameLoop();
+                gameTexture.needsUpdate = true; // Update 3D texture
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth/window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+            if(pixelGameInstance) pixelGameInstance.resize();
+        });
+        const clock = new THREE.Clock();
+        
+        // --- PIXEL GAME CLASSES ---
+        const TILE_SIZE = 32;
+        const GRAVITY = 0.5;
+        const OBSTACLE_HEIGHT = 16;
+        const MAX_HP_PLAYER = 10;
+        const BASE_NEW_PLAYER_URL = "https://ji7ji-1304029630.cos.ap-hongkong.myqcloud.com/qzzjiajian/qzz%E8%A7%92%E8%89%B2/qzzv3/";
+        const BASE_JIAJIAN_URL = "https://ji7ji-1304029630.cos.ap-hongkong.myqcloud.com/qzzjiajian/jiajian%E8%A7%92%E8%89%B2/jiajianv2/";
+        const ASSET_MANIFEST = {
+            player: {
+                'down_idle':  ['Character_Down_01.png'], 'up_idle':    ['Character_Up_01.png'], 'left_idle':  ['Character_Left_01.png'], 'right_idle': ['Character_Right_01.png'],
+                'down_walk':  ['Character_Down_01.png', 'Character_Down_02.png', 'Character_Down_03.png', 'Character_Down_04.png'],
+                'up_walk':    ['Character_Up_01.png', 'Character_Up_02.png', 'Character_Up_03.png', 'Character_Up_04.png'],
+                'left_walk':  ['Character_Left_01.png', 'Character_Left_02.png', 'Character_Left_03.png', 'Character_Left_04.png'],
+                'right_walk': ['Character_Right_01.png', 'Character_Right_02.png', 'Character_Right_03.png', 'Character_Right_04.png']
+            },
+            boyfriend: {
+                'down_idle':  ['Character_Down_01.png'], 'up_idle':    ['Character_Up_01.png'], 'left_idle':  ['Character_Left_01.png'], 'right_idle': ['Character_Right_01.png'],
+                'down_walk':  ['Character_Down_01.png', 'Character_Down_02.png', 'Character_Down_03.png', 'Character_Down_04.png'],
+                'up_walk':    ['Character_Up_01.png', 'Character_Up_02.png', 'Character_Up_03.png', 'Character_Up_04.png'],
+                'left_walk':  ['Character_Left_01.png', 'Character_Left_02.png', 'Character_Left_03.png', 'Character_Left_04.png'],
+                'right_walk': ['Character_Right_01.png', 'Character_Right_02.png', 'Character_Right_03.png', 'Character_Right_04.png']
+            }
+        };
+
+        class SoundManager {
+            constructor() {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                this.masterGain = this.ctx.createGain();
+                this.masterGain.gain.value = 0.3;
+                this.masterGain.connect(this.ctx.destination);
+            }
+            play(type) {
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.masterGain);
+
+                switch (type) {
+                    case 'bubble': osc.type = 'sine'; osc.frequency.setValueAtTime(400, t); osc.frequency.exponentialRampToValueAtTime(800, t + 0.1); gain.gain.setValueAtTime(0.2, t); gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1); osc.start(t); osc.stop(t + 0.1); break;
+                    case 'star': osc.type = 'triangle'; osc.frequency.setValueAtTime(800, t); osc.frequency.linearRampToValueAtTime(1200, t + 0.1); gain.gain.setValueAtTime(0.1, t); gain.gain.linearRampToValueAtTime(0, t + 0.2); osc.start(t); osc.stop(t + 0.2); break;
+                    case 'neko': osc.type = 'sawtooth'; osc.frequency.setValueAtTime(600, t); osc.frequency.linearRampToValueAtTime(400, t + 0.15); gain.gain.setValueAtTime(0.1, t); gain.gain.linearRampToValueAtTime(0, t + 0.15); osc.start(t); osc.stop(t + 0.15); break;
+                    case 'heal': osc.type = 'sine'; osc.frequency.setValueAtTime(300, t); osc.frequency.linearRampToValueAtTime(400, t + 0.2); osc.frequency.linearRampToValueAtTime(600, t + 0.5); gain.gain.setValueAtTime(0.3, t); gain.gain.linearRampToValueAtTime(0, t + 1.2); osc.start(t); osc.stop(t + 1.2); break;
+                    case 'jump': osc.type = 'square'; osc.frequency.setValueAtTime(150, t); osc.frequency.linearRampToValueAtTime(300, t + 0.1); gain.gain.setValueAtTime(0.1, t); gain.gain.linearRampToValueAtTime(0, t + 0.1); osc.start(t); osc.stop(t + 0.1); break;
+                    case 'powerup': osc.type = 'triangle'; osc.frequency.setValueAtTime(400, t); osc.frequency.linearRampToValueAtTime(800, t + 0.5); gain.gain.setValueAtTime(0.3, t); gain.gain.linearRampToValueAtTime(0, t + 1.0); osc.start(t); osc.stop(t + 1.0); break;
+                    case 'explosion': osc.type = 'sawtooth'; osc.frequency.setValueAtTime(100, t); osc.frequency.exponentialRampToValueAtTime(0.01, t + 0.3); gain.gain.setValueAtTime(0.3, t); gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3); osc.start(t); osc.stop(t + 0.3); break;
+                }
+            }
+        }
+
+        class CharacterController {
+            constructor(x, y, game) {
+                this.x = x; this.y = y; this.game = game;
+                this.vx = 0; this.vy = 0; this.vz = 0; this.z = 0;
+                this.speed = 4.0; this.friction = 0.8; 
+                this.direction = 'down'; this.state = 'idle';      
+                this.animTimer = 0; this.distanceAccumulator = 0; this.strideLength = 25;  
+                this.w = 32; this.h = 32; this.scale = 1.0;
+            }
+            updatePhysics(inputDx, inputDy, isJumpPressed) {
+                if (inputDx !== 0 || inputDy !== 0) {
+                    let len = Math.hypot(inputDx, inputDy);
+                    let nx = inputDx / len; let ny = inputDy / len;
+                    this.vx = nx * this.speed; this.vy = ny * this.speed;
+                    this.state = 'walk';
+                    if (Math.abs(inputDx) > Math.abs(inputDy)) this.direction = inputDx > 0 ? 'right' : 'left';
+                    else if (Math.abs(inputDy) > Math.abs(inputDx)) this.direction = inputDy > 0 ? 'down' : 'up';
+                } else { this.vx = 0; this.vy = 0; this.state = 'idle'; }
+                let nextX = this.x + this.vx; if (!this.game.checkCollisionAt(nextX, this.y, this.w, this.h, this.z)) this.x = nextX;
+                let nextY = this.y + this.vy; if (!this.game.checkCollisionAt(this.x, nextY, this.w, this.h, this.z)) this.y = nextY;
+                if (isJumpPressed && this.z === 0) { this.vz = 8; this.game.audio.play('jump'); }
+                if (this.z > 0 || this.vz !== 0) {
+                    this.z += this.vz; this.vz -= GRAVITY;
+                    if (this.z < 0) { this.z = 0; this.vz = 0; } else this.state = 'walk'; 
+                }
+                if (this.state === 'walk') { let moveDist = Math.hypot(this.vx, this.vy); this.distanceAccumulator += moveDist; } else this.distanceAccumulator = 0;
+                this.animTimer++;
+            }
+            draw(ctx, spriteSet) {
+                let key = `${this.direction}_${this.state}`;
+                if (!spriteSet[key]) key = `${this.direction}_idle`;
+                if (!spriteSet[key]) key = `down_idle`;
+                if (!spriteSet[key]) return;
+                const frames = spriteSet[key];
+                let frameIndex = 0;
+                if (this.state === 'walk') { let step = Math.floor(this.distanceAccumulator / this.strideLength); frameIndex = step % frames.length; } else frameIndex = Math.floor(this.animTimer / 20) % frames.length;
+                const img = frames[frameIndex];
+                const centerX = this.x + this.w / 2; const bottomY = this.y + this.h;
+                if (img && img.complete && img.naturalHeight !== 0) {
+                    let bobbing = (this.state === 'walk') ? Math.sin(this.distanceAccumulator / 5) * 2 : 0;
+                    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(centerX, bottomY, Math.max(5, this.w/2), Math.max(2.5, this.w/4), 0, 0, Math.PI * 2); ctx.fill();
+                    const drawSize = 64 * this.scale; const drawX = centerX - drawSize / 2; const drawY = bottomY - drawSize - this.z - Math.abs(bobbing) + (drawSize * 0.1); 
+                    ctx.drawImage(img, drawX, drawY, drawSize, drawSize);
+                } else {
+                    if(frames[0] && frames[0].complete && frames[0].naturalHeight !== 0) { const drawSize = 64 * this.scale; const drawX = centerX - drawSize / 2; const drawY = bottomY - drawSize - this.z; ctx.drawImage(frames[0], drawX, drawY, drawSize, drawSize); } 
+                    else { ctx.fillStyle = '#f0f'; ctx.fillRect(this.x, this.y - this.z, this.w, this.h); }
+                }
+            }
+        }
+
+        class Player extends CharacterController {
+            constructor(x, y, game) {
+                super(x, y, game);
+                this.w = 12; this.h = 12; this.scale = 1.3; this.hp = MAX_HP_PLAYER;
+                this.weapon = new Weapon(1); this.invulnTimer = 0; this.lastShot = 0;
+            }
+            update() {
+                const k = this.game.keys;
+                let dx = 0, dy = 0;
+                
+                // Keyboard Input
+                if (k['KeyA'] || k['ArrowLeft']) dx = -1;
+                if (k['KeyD'] || k['ArrowRight']) dx = 1;
+                if (k['KeyW'] || k['ArrowUp']) dy = -1;
+                if (k['KeyS'] || k['ArrowDown']) dy = 1;
+                
+                // Joystick Input (Mobile) - Merge logic
+                if (joystickVector && (Math.abs(joystickVector.x) > 0.1 || Math.abs(joystickVector.y) > 0.1)) {
+                     if (Math.abs(joystickVector.x) > Math.abs(joystickVector.y)) {
+                         dx = joystickVector.x > 0 ? 1 : -1;
+                     } else {
+                         dy = joystickVector.y > 0 ? -1 : 1; // Joystick Y up is usually negative in screen space but standard vector in my code logic
+                     }
+                     // My joystick logic: joystickVector.set(dx/max, -dy/max); 
+                     // Touch drag up -> dy negative -> -dy positive -> joystickVector.y positive.
+                     // Physics: dy=-1 is Up. 
+                     // So if joystickVector.y > 0 (Touch Up), we need dy = -1.
+                     if (Math.abs(joystickVector.x) > 0.1) dx = joystickVector.x > 0 ? 1 : -1;
+                     if (Math.abs(joystickVector.y) > 0.1) dy = joystickVector.y > 0 ? -1 : 1;
+                }
+
+                let jump = k['Space'];
+                this.updatePhysics(dx, dy, jump);
+                this.autoShoot();
+                if (this.invulnTimer > 0) this.invulnTimer--;
+            }
+            draw(ctx) {
+                super.draw(ctx, this.game.sprites.player);
+                if (this.game.boyfriend && this.game.boyfriend.isHealing) {
+                     ctx.save(); ctx.strokeStyle = `rgba(255, 105, 180, ${0.5 + Math.sin(Date.now()/200)*0.4})`; ctx.lineWidth = 3;
+                     ctx.beginPath(); const centerX = this.x + this.w / 2; const centerY = this.y + this.h / 2;
+                     ctx.arc(centerX, centerY - 10, 30, 0, Math.PI*2); ctx.stroke(); ctx.restore();
+                }
+            }
+            autoShoot() {
+                const now = Date.now();
+                if(now - this.lastShot < this.weapon.rate) return;
+                let target = null; let minDist = this.weapon.range;
+                this.game.entities.forEach(e => {
+                    if(e.isEnemy && !e.dead) { let dist = Math.hypot(e.x - this.x, e.y - this.y); if(dist < minDist) { minDist = dist; target = e; } }
+                });
+                if(target) {
+                    let angle = Math.atan2(target.y - this.y, target.x - this.x);
+                    if(this.weapon.type === 'bubble') this.game.audio.play('bubble'); else if(this.weapon.type === 'star') this.game.audio.play('star'); else if(this.weapon.type === 'cat') this.game.audio.play('neko'); else this.game.audio.play('shoot');
+                    for(let i=0; i<this.weapon.count; i++) {
+                        let spread = (Math.random() - 0.5) * this.weapon.spread;
+                        const centerX = this.x + this.w / 2; const centerY = this.y + this.h / 2;
+                        this.game.projectiles.push(new CuteProjectile(centerX, centerY, angle + spread, this.weapon.speed, this.weapon.type, this.weapon.damage, 'player'));
+                    }
+                    this.lastShot = now;
+                }
+            }
+            takeDamage(amt) {
+                if(this.invulnTimer > 0) return;
+                this.hp -= amt; this.game.audio.play('explosion'); this.game.shake += 5; this.invulnTimer = 30;
+                if(this.hp <= 0) this.game.gameOver();
+            }
+        }
+
+        class Boyfriend extends CharacterController {
+            constructor(x, y, game) {
+                super(x, y, game);
+                this.w = 12; this.h = 12; this.speed = 4.2; this.scale = 1.4;
+                this.isHealing = false; this.healState = 'idle'; this.healTimer = 0; this.lastShot = 0;
+            }
+            update() {
+                const p = this.game.player;
+                const dx = p.x - this.x; const dy = p.y - this.y;
+                const dist = Math.hypot(dx, dy);
+                let inputDx = 0; let inputDy = 0; let jump = false;
+                if (p.hp < MAX_HP_PLAYER && this.healState === 'idle') this.healState = 'move';
+                if (this.healState === 'move') {
+                    if (dist > 35) { inputDx = dx; inputDy = dy; } else { this.healState = 'heal'; this.healTimer = 0; this.game.audio.play('heal'); }
+                } else if (this.healState === 'heal') {
+                    this.isHealing = true; this.healTimer++;
+                    if (this.healTimer % 5 === 0) this.game.spawnParticles(this.x, this.y-20, '#ff69b4', 1);
+                    if (this.healTimer > 60) {
+                        p.hp = Math.min(MAX_HP_PLAYER, p.hp + 2); this.game.spawnText("❤ +HP ❤", p.x, p.y - 40, '#ff1493');
+                        this.healState = 'idle'; this.isHealing = false; 
+                    }
+                } else {
+                    if (dist > 50) { inputDx = dx; inputDy = dy; }
+                    if (p.z > 5 && this.z === 0) jump = true;
+                }
+                this.updatePhysics(inputDx, inputDy, jump);
+                if (!this.isHealing) this.autoShoot();
+            }
+            autoShoot() {
+                const now = Date.now();
+                if(now - this.lastShot < 600) return;
+                let target = null; let minDist = 400;
+                this.game.entities.forEach(e => { if(e.isEnemy && !e.dead) { let dist = Math.hypot(e.x - this.x, e.y - this.y); if(dist < minDist) { minDist = dist; target = e; } } });
+                if(target) {
+                    let angle = Math.atan2(target.y - this.y, target.x - this.x);
+                    this.game.audio.play('love_shot');
+                    const centerX = this.x + this.w / 2; const centerY = this.y + this.h / 2;
+                    this.game.projectiles.push(new CuteProjectile(centerX, centerY, angle, 6, 'heart', 15, 'boyfriend'));
+                    this.lastShot = now;
+                }
+            }
+            draw(ctx) {
+                super.draw(ctx, this.game.sprites.boyfriend);
+                if (this.isHealing) { ctx.fillStyle = '#ff1493'; ctx.font = '16px Arial'; ctx.fillText('❤', this.x, this.y - 40 - (this.healTimer % 10)); }
+            }
+        }
+
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.width = 800; this.height = 600;
+                this.running = false;
+                this.keys = {};
+                this.audio = new SoundManager();
+                this.shake = 0; this.score = 0; this.level = 1;
+                this.romanceMode = false;
+                this.entities = []; this.projectiles = []; this.particles = []; this.texts = []; this.map = [];
+                this.camera = {x:0, y:0};
+                this.sprites = { player: {}, boyfriend: {} };
+                this.bossActive = false;
+                this.init();
+            }
+            async init() {
+                this.resize();
+                // Keyboard listeners attached globally now
+                await this.loadAssets();
+                // Start screen will be handled in loop
+            }
+            resize() {
+                // Fixed canvas size for texture
+                this.width = 800; this.height = 600;
+                this.canvas.width = this.width; this.canvas.height = this.height;
+                this.ctx.imageSmoothingEnabled = false;
+            }
+            async loadAssets() {
+                let loadedCount = 0; const processImage = (img) => {
+                    const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
+                    const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0);
+                    const id = ctx.getImageData(0,0,img.width,img.height); const d = id.data; const r0=d[0],g0=d[1],b0=d[2];
+                    for(let i=0;i<d.length;i+=4){ if(Math.abs(d[i]-r0)<20 && Math.abs(d[i+1]-g0)<20 && Math.abs(d[i+2]-b0)<20) d[i+3]=0; }
+                    ctx.putImageData(id,0,0); const n = new Image(); n.src = canvas.toDataURL(); return n;
+                };
+                const load = (src) => new Promise(res => {
+                    const i = new Image(); i.crossOrigin="Anonymous";
+                    i.onload = () => { loadedCount++; res(processImage(i)); };
+                    i.onerror = () => { console.warn(`Failed to load: ${src}`); res({ complete: false }); };
+                    i.src = src;
+                });
+                for(let key in ASSET_MANIFEST.player) {
+                    const loadedFrames = await Promise.all(ASSET_MANIFEST.player[key].map(f => load(BASE_NEW_PLAYER_URL + f)));
+                    this.sprites.player[key] = loadedFrames.filter(img => img.complete !== false);
+                }
+                for(let key in ASSET_MANIFEST.boyfriend) {
+                    const loadedFrames = await Promise.all(ASSET_MANIFEST.boyfriend[key].map(f => load(BASE_JIAJIAN_URL + f)));
+                    this.sprites.boyfriend[key] = loadedFrames.filter(img => img.complete !== false);
+                }
+            }
+            start() {
+                this.audio.ctx.resume();
+                this.running = true; this.score = 0; this.level = 1; this.romanceMode = false;
+                this.resetVisuals(); this.generateLevel();
+            }
+            resetVisuals() { /* managed in draw */ }
+            activateRomanceMode() {
+                if(this.romanceMode) return;
+                this.romanceMode = true; this.audio.play('powerup');
+                this.boyfriend = new Boyfriend(this.player.x, this.player.y - 40, this);
+                this.entities.push(this.boyfriend);
+                this.spawnText("LOVE POWER!", this.player.x, this.player.y - 60, '#ff69b4');
+                for(let i=0; i<80; i++) this.particles.push(new SakuraParticle(this.player.x + (Math.random()-0.5)*300, this.player.y + (Math.random()-0.5)*300));
+            }
+            generateLevel() {
+                this.map = []; this.entities = []; this.projectiles = []; this.bossActive = false; this.portal = null;
+                const w = 40, h = 40;
+                for(let y=0; y<h; y++) {
+                    let row = [];
+                    for(let x=0; x<w; x++) { if(x===0||x===w-1||y===0||y===h-1) row.push(1); else if(Math.random()<0.05) row.push(1); else if(Math.random()<0.1) row.push(3); else row.push(0); }
+                    this.map.push(row);
+                }
+                for(let y=5;y<10;y++) for(let x=5;x<10;x++) this.map[y][x]=0;
+                this.player = new Player(250, 250, this);
+                if (this.romanceMode) { this.boyfriend = new Boyfriend(250, 220, this); this.entities.push(this.boyfriend); }
+                for(let i=0; i<8 + this.level*2; i++) this.spawnEntity('slime');
+                for(let i=0; i<2 + Math.floor(this.level/2); i++) this.spawnEntity('orc');
+                let lootCount = 2 + Math.floor(Math.random()*2);
+                let boyfriendBoxIndex = this.romanceMode ? -1 : Math.floor(Math.random() * lootCount);
+                for(let i=0; i<lootCount; i++) { let boxType = (i === boyfriendBoxIndex) ? 'loot_boyfriend' : 'loot_weapon'; this.spawnEntity(boxType); }
+                if(this.level % 3 === 0) this.spawnEntity('boss', w*TILE_SIZE/2, h*TILE_SIZE/2);
+                else this.portal = {x: (w-5)*TILE_SIZE, y: (h-5)*TILE_SIZE, active: true};
+            }
+            spawnEntity(type, tx, ty) {
+                let x = tx, y = ty;
+                if(x === undefined) {
+                    let ok = false; const maxTry = 100; let tries = 0;
+                    while(!ok && tries < maxTry) { let mx = Math.floor(Math.random() * 40); let my = Math.floor(Math.random() * 40); if(this.map[my] && this.map[my][mx] === 0) { x = mx * TILE_SIZE; y = my * TILE_SIZE; ok = true; } tries++; }
+                    if (!ok) { x = 100; y = 100; }
+                }
+                if(type === 'slime') this.entities.push(new Slime(x, y, this));
+                if(type === 'orc') this.entities.push(new Orc(x, y, this));
+                if(type === 'boss') { this.boss = new Boss(x, y, this); this.entities.push(this.boss); this.bossActive = true; }
+                if(type === 'loot_weapon') this.entities.push(new LootBox(x, y, 'weapon'));
+                if(type === 'loot_boyfriend') this.entities.push(new LootBox(x, y, 'boyfriend'));
+            }
+            gameLoop() {
+                if(!this.running) { this.drawMenu(); return; }
+                if(this.shake > 0) this.shake *= 0.9;
+                this.update(); this.draw();
+            }
+            update() {
+                this.player.update();
+                let tx = this.player.x - this.width/2; let ty = this.player.y - this.height/2;
+                this.camera.x += (tx - this.camera.x) * 0.1; this.camera.y += (ty - this.camera.y) * 0.1;
+                this.entities.forEach(e => e.update()); this.projectiles.forEach(p => p.update()); this.particles.forEach(p => p.update()); this.texts.forEach(t => t.update());
+                this.entities = this.entities.filter(e => !e.dead); this.projectiles = this.projectiles.filter(p => !p.dead); this.particles = this.particles.filter(p => p.life > 0); this.texts = this.texts.filter(t => t.life > 0);
+                if(this.romanceMode && Math.random() < 0.3) { let px = this.camera.x + Math.random() * this.width; let py = this.camera.y - 10; this.particles.push(new SakuraParticle(px, py)); }
+                if(!this.bossActive && this.portal) { let dx = this.player.x - this.portal.x; let dy = this.player.y - this.portal.y; if(Math.sqrt(dx*dx + dy*dy) < 60) this.nextLevel(); }
+                this.projectiles.forEach(p => {
+                    if(this.isSolid(p.x, p.y, 0)) { p.dead = true; this.spawnParticles(p.x, p.y, '#fff', 3); return; }
+                    if(p.source === 'player' || p.source === 'boyfriend') {
+                        this.entities.forEach(e => {
+                            if(e.isEnemy && !e.dead && !p.dead) {
+                                if(this.checkRectCollide(p, e)) {
+                                    e.takeDamage(p.damage); if(!p.pierce) p.dead = true;
+                                    let color = (p.source==='boyfriend') ? '#ff69b4' : '#fff'; this.spawnParticles(p.x, p.y, e.color, 3); this.spawnText(p.damage.toFixed(0), e.x, e.y - e.h, color);
+                                    if(e.dead) { this.score += e.scoreVal; if(e.type === 'boss') this.winLevel(); else if(Math.random() < 0.2) this.spawnEntity('loot_weapon', e.x, e.y); }
+                                }
+                            }
+                        });
+                    } else {
+                        if(!p.dead && this.checkRectCollide(p, this.player)) { if(this.player.z < 10) { this.player.takeDamage(1); p.dead = true; } }
+                    }
+                });
+                this.entities.forEach(e => {
+                    if(this.checkRectCollide(this.player, e)) {
+                        if(e.type === 'loot') {
+                            e.dead = true;
+                            if (e.lootType === 'boyfriend') { this.activateRomanceMode(); this.showPickup("BOYFRIEND JOINED! ❤"); } 
+                            else { this.player.weapon = new Weapon(this.level); this.audio.play('powerup'); this.showPickup(`Got ${this.player.weapon.name}!`); }
+                        } else if (e.isEnemy && this.player.z < 10) { this.player.takeDamage(1); }
+                    }
+                });
+            }
+            spawnParticles(x, y, color, count) { for(let i=0; i<count; i++) this.particles.push(new Particle(x, y, color)); }
+            spawnText(str, x, y, color) { this.texts.push(new FloatingText(str, x, y, color)); }
+            checkRectCollide(a, b) { if(a.z > (b.h || 32)) return false; let aPad = a.w * 0.2; let bPad = b.w * 0.2; return (a.x + aPad < b.x + b.w - bPad && a.x + a.w - aPad > b.x + bPad && a.y + aPad < b.y + b.h - bPad && a.y + a.h - aPad > b.y + bPad); }
+            isSolid(x, y, z) {
+                let tx = Math.floor(x / TILE_SIZE); let ty = Math.floor(y / TILE_SIZE);
+                if(ty < 0 || ty >= this.map.length || tx < 0 || tx >= this.map[0].length) return true;
+                const tile = this.map[ty][tx];
+                if(tile === 1) return true; if(tile === 3) return z <= OBSTACLE_HEIGHT; return false;
+            }
+            checkCollisionAt(x, y, w, h, z) { let feetY = y + h - 10; let feetH = 10; return (this.isSolid(x, feetY, z) || this.isSolid(x + w, feetY, z) || this.isSolid(x, feetY + feetH, z) || this.isSolid(x + w, feetY + feetH, z)); }
+            showPickup(msg) { this.spawnText(msg, this.player.x, this.player.y-20, '#ffff00'); }
+            nextLevel() { this.level++; this.generateLevel(); this.showPickup(`LEVEL ${this.level}`); }
+            winLevel() { this.audio.play('explosion'); this.shake = 20; this.portal = {x: this.boss.x, y: this.boss.y, active: true}; this.bossActive = false; this.showPickup("BOSS DEFEATED! GO!"); }
+            gameOver() { this.running = false; }
+            
+            drawMenu() {
+                this.ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                this.ctx.fillRect(0, 0, this.width, this.height);
+                this.ctx.fillStyle = '#ffd700';
+                this.ctx.font = '30px "Press Start 2P", monospace';
+                this.ctx.textAlign = 'center';
+                this.ctx.fillText("PIXEL LOVE", this.width/2, this.height/3);
+                this.ctx.font = '20px "Press Start 2P", monospace';
+                this.ctx.fillText("ADVENTURE", this.width/2, this.height/3 + 40);
+                
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = '12px "Press Start 2P", monospace';
+                this.ctx.fillText("PRESS SPACE TO START", this.width/2, this.height/2 + 50);
+                this.ctx.fillStyle = '#aaa';
+                this.ctx.fillText("WASD to Move | SPACE to Jump", this.width/2, this.height/2 + 80);
+                
+                if (this.sprites.player['down_idle'] && this.sprites.player['down_idle'][0]) {
+                    this.ctx.drawImage(this.sprites.player['down_idle'][0], this.width/2 - 32, this.height/2 + 100, 64, 64);
+                }
+            }
+
+            drawUI() {
+                // Update DOM HUD
+                if (gameHud) {
+                    const hpStr = "❤".repeat(Math.ceil(Math.max(0, this.player.hp / 2)));
+                    hudHp.innerText = hpStr;
+                    hudScore.innerText = `SCORE: ${this.score}`;
+                    hudLevel.innerText = `LEVEL ${this.level}`;
+                }
+
+                // Draw Hurt Overlay on Canvas (still useful for feedback)
+                if(this.player.invulnTimer > 25) {
+                    this.ctx.save();
+                    this.ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
+                    this.ctx.fillRect(0,0,this.width,this.height);
+                    this.ctx.restore();
+                }
+            }
+
+            draw() {
+                this.ctx.clearRect(0, 0, this.width, this.height);
+                // Draw Background
+                if(!this.romanceMode) { 
+                    this.ctx.fillStyle = '#111'; this.ctx.fillRect(0,0,this.width,this.height); 
+                } else {
+                    // Romantic Pulse BG
+                    const time = Date.now() / 1000;
+                    const r = 42 + Math.sin(time) * 10;
+                    this.ctx.fillStyle = `rgb(${r}, 16, 21)`;
+                    this.ctx.fillRect(0,0,this.width,this.height);
+                }
+
+                this.ctx.save();
+                let sx = (Math.random()-0.5) * this.shake; let sy = (Math.random()-0.5) * this.shake;
+                this.ctx.translate(-this.camera.x + sx + this.width/2 - 400, -this.camera.y + sy + this.height/2 - 300); // Center adjustment
+
+                // Draw Map & Entities
+                let startCol = Math.floor(this.camera.x / TILE_SIZE); let endCol = startCol + (this.width / TILE_SIZE) + 2;
+                let startRow = Math.floor(this.camera.y / TILE_SIZE); let endRow = startRow + (this.height / TILE_SIZE) + 2;
+                for(let y=startRow; y<endRow; y++) {
+                    for(let x=startCol; x<endCol; x++) {
+                        if(y<0||y>=this.map.length||x<0||x>=this.map[0].length) continue;
+                        let t = this.map[y][x]; let px = x*TILE_SIZE, py = y*TILE_SIZE;
+                        if(t === 0) {
+                            if (this.romanceMode) this.ctx.fillStyle = (x+y)%2===0 ? 'rgba(74, 37, 48, 0.8)' : 'rgba(85, 43, 56, 0.8)'; else this.ctx.fillStyle = (x+y)%2===0 ? '#2b333f' : '#323c4a';
+                            this.ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+                        }
+                        if(!this.bossActive && this.portal && Math.floor(this.portal.x/TILE_SIZE)===x && Math.floor(this.portal.y/TILE_SIZE)===y) {
+                             this.ctx.fillStyle = `rgba(0,255,255,${0.3+Math.sin(Date.now()/200)*0.2})`; this.ctx.beginPath(); this.ctx.arc(this.portal.x+16, this.portal.y+16, 25, 0, Math.PI*2); this.ctx.fill();
+                        }
+                    }
+                }
+                let renderList = [this.player, ...this.entities, ...this.projectiles];
+                for(let y=startRow; y<endRow; y++) {
+                    for(let x=startCol; x<endCol; x++) {
+                        if(y<0||y>=this.map.length||x<0||x>=this.map[0].length) continue;
+                        let t = this.map[y][x];
+                        if(t === 1) renderList.push({isWall:true, type:1, x:x*TILE_SIZE, y:y*TILE_SIZE, z:0, h:TILE_SIZE});
+                        if(t === 3) renderList.push({isWall:true, type:3, x:x*TILE_SIZE, y:y*TILE_SIZE, z:0, h:OBSTACLE_HEIGHT});
+                    }
+                }
+                renderList.sort((a,b) => { let ay = a.isWall ? a.y + TILE_SIZE : a.y + a.h; let by = b.isWall ? b.y + TILE_SIZE : b.y + b.h; return ay - by; });
+                renderList.forEach(o => {
+                    if(o.isWall) {
+                        if(o.type === 1) { 
+                            this.ctx.fillStyle = this.romanceMode ? '#885566' : '#5a6988'; this.ctx.fillRect(o.x, o.y - 24, TILE_SIZE, TILE_SIZE);
+                            this.ctx.fillStyle = this.romanceMode ? '#663344' : '#3b4558'; this.ctx.fillRect(o.x, o.y + TILE_SIZE - 24, TILE_SIZE, 24);
+                        } else { this.ctx.fillStyle = '#444'; this.ctx.fillRect(o.x+4, o.y+8, 24, 24); this.ctx.fillStyle = '#222'; this.ctx.fillRect(o.x+4, o.y+20, 24, 12); }
+                    } else { o.draw(this.ctx); }
+                });
+                this.particles.forEach(p => p.draw(this.ctx)); this.texts.forEach(t => t.draw(this.ctx)); 
+                this.ctx.restore();
+
+                // Draw UI On Top (DOM Update + Overlay)
+                this.drawUI();
+            }
+        }
+        // ... (Remaining Classes Weapon, Projectile, etc. identical to before) ...
+        class Weapon {
+            constructor(level) {
+                this.level = level;
+                const types = [
+                    { name: 'Bubble Tea', type: 'bubble', damage: 4, speed: 6, range: 300, color: '#dda0dd', rate: 100, count: 1, spread: 0.1 },
+                    { name: 'Star Wand', type: 'star', damage: 6, speed: 8, range: 400, color: '#ffd700', rate: 400, count: 3, spread: 0.4 },
+                    { name: 'Neko Cannon', type: 'cat', damage: 8, speed: 10, range: 350, color: '#fff', rate: 500, count: 1, spread: 0 },
+                ];
+                const base = types[Math.floor(Math.random() * types.length)];
+                this.name = base.name; this.type = base.type; this.damage = base.damage + level; this.speed = base.speed; this.range = base.range + level * 10;
+                this.color = base.color; this.rate = base.rate; this.count = base.count; this.spread = base.spread || 0.1; this.pierce = false;
+            }
+        }
+        class Projectile {
+            constructor(x, y, angle, speed, color, damage, source, pierce=false) { this.x = x; this.y = y; this.w=10; this.h=10; this.vx = Math.cos(angle) * speed; this.vy = Math.sin(angle) * speed; this.color = color; this.damage = damage; this.source = source; this.life = 120; this.pierce = pierce; }
+            update() { this.x += this.vx; this.y += this.vy; this.life--; if(this.life<=0) this.dead=true; }
+            draw(ctx) { ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x+5, this.y+5, 5, 0, Math.PI*2); ctx.fill(); }
+        }
+        class CuteProjectile extends Projectile {
+            constructor(x, y, angle, speed, type, damage, source) {
+                let color = '#fff'; if(type==='bubble') color = '#a8e6cf'; if(type==='star') color = '#ffd700'; if(type==='heart') color = '#ff1493';
+                super(x, y, angle, speed, color, damage, source, type==='heart'); this.type = type; this.rot = 0; this.w = 16; this.h = 16;
+            }
+            update() { super.update(); this.rot += 0.2; if (Math.random() < 0.2 && pixelGameInstance) pixelGameInstance.spawnParticles(this.x, this.y, this.color, 1); }
+            draw(ctx) {
+                ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rot); ctx.shadowColor = this.color; ctx.shadowBlur = 10; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+                if (this.type === 'bubble') { ctx.fillStyle = 'rgba(168, 230, 207, 0.6)'; ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI*2); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI*2); ctx.fill(); } 
+                else if (this.type === 'star') { ctx.fillStyle = '#ffd700'; this.drawStar(ctx, 0, 0, 5, 8, 4); ctx.fill(); ctx.stroke(); } 
+                else if (this.type === 'cat') { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI*2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-5, -4); ctx.lineTo(-8, -10); ctx.lineTo(-2, -6); ctx.moveTo(5, -4); ctx.lineTo(8, -10); ctx.lineTo(2, -6); ctx.fill(); ctx.stroke(); } 
+                else if (this.type === 'heart') { ctx.fillStyle = '#ff1493'; this.drawHeart(ctx, 0, 0, 8); ctx.fill(); ctx.stroke(); }
+                ctx.restore();
+            }
+            drawStar(ctx, cx, cy, spikes, outerRadius, innerRadius) {
+                let rot = Math.PI / 2 * 3; let x = cx; let y = cy; let step = Math.PI / spikes; ctx.beginPath(); ctx.moveTo(cx, cy - outerRadius);
+                for (let i = 0; i < spikes; i++) { x = cx + Math.cos(rot) * outerRadius; y = cy + Math.sin(rot) * outerRadius; ctx.lineTo(x, y); rot += step; x = cx + Math.cos(rot) * innerRadius; y = cy + Math.sin(rot) * innerRadius; ctx.lineTo(x, y); rot += step; } ctx.lineTo(cx, cy - outerRadius); ctx.closePath();
+            }
+            drawHeart(ctx, x, y, size) { ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x, y - size/2, x - size, y - size/2, x - size, y); ctx.bezierCurveTo(x - size, y + size, x, y + size*1.5, x, y + size*2); ctx.bezierCurveTo(x, y + size*1.5, x + size, y + size, x + size, y); ctx.bezierCurveTo(x + size, y - size/2, x, y - size/2, x, y); }
+        }
+        class LootBox {
+            constructor(x, y, lootType) { this.x = x; this.y = y; this.w=20; this.h=20; this.type = 'loot'; this.lootType = lootType; this.t = 0; }
+            update() { this.t++; }
+            draw(ctx) { let off = Math.sin(this.t/10)*5; ctx.fillStyle = (this.lootType==='boyfriend') ? '#ff69b4' : '#ff0'; ctx.fillRect(this.x, this.y+off, 20, 20); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(this.x, this.y+off, 20, 20); ctx.fillStyle='#fff'; ctx.font = '14px serif'; ctx.textAlign = 'center'; ctx.fillText((this.lootType==='boyfriend') ? '❤' : '?', this.x+10, this.y+15+off); ctx.textAlign = 'start'; }
+        }
+        class Particle { constructor(x, y, color) { this.x = x; this.y = y; this.vx = (Math.random()-0.5)*5; this.vy = (Math.random()-0.5)*5; this.life = 20 + Math.random()*20; this.color = color; } update() { this.x+=this.vx; this.y+=this.vy; this.life--; } draw(ctx) { ctx.globalAlpha = this.life/40; ctx.fillStyle = this.color; ctx.fillRect(this.x, this.y, 4, 4); ctx.globalAlpha = 1; } }
+        class SakuraParticle {
+            constructor(x, y) { this.x = x; this.y = y; this.vx = -0.5 - Math.random(); this.vy = 0.5 + Math.random(); this.rot = Math.random() * Math.PI; this.rotSpeed = (Math.random()-0.5) * 0.1; this.oscillation = Math.random() * Math.PI * 2; this.life = 150 + Math.random() * 100; this.size = 4 + Math.random() * 4; this.color = `rgba(255, ${180 + Math.random()*40}, ${197 + Math.random()*40}, 0.8)`; }
+            update() { this.x += this.vx; this.y += this.vy; this.oscillation += 0.05; this.x += Math.sin(this.oscillation) * 0.5; this.rot += this.rotSpeed; this.life--; }
+            draw(ctx) { if(this.life <= 0) return; ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.rot); ctx.fillStyle = this.color; ctx.beginPath(); ctx.ellipse(0, 0, this.size, this.size*0.6, 0, 0, Math.PI*2); ctx.fill(); ctx.restore(); }
+        }
+        class FloatingText { constructor(t, x, y, c) { this.t=t;this.x=x;this.y=y;this.c=c;this.l=50; } update() { this.y-=0.5; this.l--; } draw(ctx) { if(this.l<=0)return; ctx.globalAlpha = this.l/50; ctx.fillStyle = this.c; ctx.font = '10px "Press Start 2P"'; ctx.shadowColor = '#000'; ctx.shadowBlur = 2; ctx.fillText(this.t, this.x, this.y); ctx.shadowBlur = 0; ctx.globalAlpha = 1; } }
+        class Slime {
+            constructor(x, y, game) { this.x=x;this.y=y;this.w=24;this.h=24;this.game=game;this.isEnemy=true;this.hp=15+game.level*3; this.color='#5f5';this.scoreVal=10;this.type='slime'; }
+            update() { let p = this.game.player; let dx=p.x-this.x, dy=p.y-this.y; let d = Math.hypot(dx,dy); if(d<300 && d>10) { let mx = (dx/d)*1.2; let my = (dy/d)*1.2; if(!this.game.checkCollisionAt(this.x+mx, this.y+my, this.w, this.h, 0)) { this.x+=mx; this.y+=my; } } }
+            takeDamage(n){this.hp-=n;if(this.hp<=0)this.dead=true;} draw(ctx){ ctx.fillStyle=this.color;ctx.fillRect(this.x,this.y,this.w,this.h); ctx.fillStyle='#000';ctx.fillRect(this.x+4,this.y+6,4,4);ctx.fillRect(this.x+16,this.y+6,4,4); }
+        }
+        class Orc {
+            constructor(x, y, game) { this.x=x;this.y=y;this.w=40;this.h=40;this.game=game;this.isEnemy=true;this.hp=60+game.level*10; this.color='#383';this.scoreVal=50;this.type='orc';this.lastAtk=0; }
+            update() { let p = this.game.player; let d = Math.hypot(p.x-this.x, p.y-this.y); if(d<400 && d>100){ let mx = (p.x-this.x)/d*0.6; let my = (p.y-this.y)/d*0.6; if(!this.game.checkCollisionAt(this.x+mx, this.y+my, this.w, this.h, 0)) { this.x+=mx; this.y+=my; } } if(d<300 && Date.now()-this.lastAtk>2000){ this.lastAtk=Date.now(); let baseA = Math.atan2(p.y-this.y, p.x-this.x); for(let i=-1;i<=1;i++) this.game.projectiles.push(new Projectile(this.x+20,this.y+20,baseA+i*0.3,4,'#f00',5,'enemy')); } }
+            takeDamage(n){this.hp-=n;if(this.hp<=0)this.dead=true;} draw(ctx){ ctx.fillStyle='#262';ctx.fillRect(this.x,this.y,this.w,this.h); ctx.fillStyle='#f00';ctx.fillRect(this.x+10,this.y+10,6,4);ctx.fillRect(this.x+24,this.y+10,6,4); }
+        }
+        class Boss {
+            constructor(x, y, game) { this.x=x;this.y=y;this.w=80;this.h=80;this.game=game;this.isEnemy=true;this.maxHp=800+game.level*150; this.hp=this.maxHp;this.type='boss';this.scoreVal=1000;this.timer=0; }
+            update() { this.timer++; let p = this.game.player; let dx=p.x-this.x-40, dy=p.y-this.y-40; if(this.timer%200===0) this.state=['shoot','charge'][Math.floor(Math.random()*2)]; if(this.state==='shoot' && this.timer%10===0) { let angle = this.timer*0.1; this.game.projectiles.push(new Projectile(this.x+40,this.y+40,angle,5,'#f0f',8,'enemy')); this.game.projectiles.push(new Projectile(this.x+40,this.y+40,angle+Math.PI,5,'#f0f',8,'enemy')); } else if (this.state==='charge') { this.x+=dx*0.03; this.y+=dy*0.03; if(Math.hypot(dx,dy)<60) p.takeDamage(1); } }
+            takeDamage(n){this.hp-=n;if(this.hp<=0)this.dead=true;} draw(ctx){ ctx.fillStyle='#300';ctx.fillRect(this.x,this.y,this.w,this.h); ctx.fillStyle='#f00';let p=Math.sin(Date.now()/100)*5; ctx.fillRect(this.x+30-p,this.y+30-p,20+p*2,20+p*2); }
+        }
+
+        animate();
+    </script>
+</body>
+</html>
